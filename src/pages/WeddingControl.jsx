@@ -1,0 +1,784 @@
+import React, { useEffect, useState, useRef } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import QRCode from "qrcode";
+import {
+  ArrowLeft,
+  QrCode,
+  Upload,
+  Heart,
+  Sparkles,
+  Trash2,
+  Users,
+  Copy,
+  Download,
+  Printer,
+  Check,
+  ExternalLink,
+  RefreshCw,
+  RotateCcw,
+  MessageCircle,
+  Sun,
+  Shield,
+} from "lucide-react";
+import {
+  getStudioById,
+  getWeddings,
+  updateWedding,
+  getPhotosByWedding,
+  savePhoto,
+  updatePhoto,
+  hardDeletePhoto,
+  getLeads,
+} from "../lib/db";
+import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
+import {
+  compressToHD,
+  autoEnhancePhoto,
+  buildLightroomFilterString,
+  downloadWindowsSortBat,
+} from "../lib/imageTools";
+
+export default function WeddingControl() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [studio, setStudio] = useState(null);
+  const [wedding, setWedding] = useState(null);
+  const [photos, setPhotos] = useState([]);
+  const [leads, setLeads] = useState([]);
+  const [tab, setTab] = useState("upload");
+  const [qrUrl, setQrUrl] = useState("");
+  const [copiedMsg, setCopiedMsg] = useState("");
+  const [uploadState, setUploadState] = useState({
+    running: false,
+    done: 0,
+    total: 0,
+    status: "",
+  });
+
+  const fileInputRef = useRef(null);
+  const replaceInputRef = useRef(null);
+
+  const guestLink = `${window.location.origin}/e/${id}`;
+  const familyLink = `${window.location.origin}/e/${id}?mode=family`;
+
+  async function refresh() {
+    const [wList, pList, lList] = await Promise.all([
+      getWeddings(),
+      getPhotosByWedding(id),
+      getLeads(id),
+    ]);
+    const found = wList.find((w) => w.id === id) || null;
+    const st = await getStudioById(found?.studioId);
+    setStudio(st);
+    setWedding(found);
+    setPhotos(pList);
+    setLeads(lList);
+  }
+
+  useEffect(() => {
+    refresh();
+    QRCode.toDataURL(guestLink, { width: 520, margin: 2, color: { dark: "#070B14", light: "#FFFFFF" } })
+      .then(setQrUrl)
+      .catch(console.error);
+  }, [id]);
+
+  function flashCopy(label) {
+    setCopiedMsg(label);
+    setTimeout(() => setCopiedMsg(""), 2400);
+  }
+
+  async function toggleWatermark() {
+    if (!wedding) return;
+    const updated = await updateWedding(wedding.id, {
+      watermarkEnabled: !wedding.watermarkEnabled,
+    });
+    setWedding(updated);
+  }
+
+  async function handleBulkUpload(e) {
+    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return;
+
+    setUploadState({
+      running: true,
+      done: 0,
+      total: files.length,
+      status: "Starting AI Face Engine...",
+    });
+
+    await loadFaceModels((msg) =>
+      setUploadState((prev) => ({ ...prev, status: msg }))
+    );
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      setUploadState({
+        running: true,
+        done: i,
+        total: files.length,
+        status: `Compressing & AI Scanning (${i + 1}/${files.length}): ${file.name}`,
+      });
+      try {
+        const { dataUrl, width, height } = await compressToHD(file);
+        const faceDescriptors = await extractFaceDescriptors(dataUrl);
+        await savePhoto({
+          id: `ph_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          weddingId: id,
+          fileName: file.name,
+          dataUrl,
+          width,
+          height,
+          faceDescriptors,
+          faceCount: faceDescriptors.length,
+          albumSelected: false,
+          privateOnly: false,
+          deleted: false,
+          editTags: [],
+          editNote: "",
+          createdAt: Date.now() + i,
+        });
+      } catch (err) {
+        console.error("Upload failed for", file.name, err);
+      }
+    }
+
+    setUploadState({ running: false, done: files.length, total: files.length, status: "All photos HD Compressed & AI Indexed!" });
+    e.target.value = "";
+    refresh();
+  }
+
+  // Replace Edited Photos by matching exact filename!
+  async function handleReplaceEdited(e) {
+    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return;
+    let replaced = 0;
+    for (const file of files) {
+      const match = photos.find(
+        (p) => p.fileName.toLowerCase() === file.name.toLowerCase()
+      );
+      if (match) {
+        const { dataUrl } = await compressToHD(file, 1800, 0.92);
+        await updatePhoto(match.id, {
+          dataUrl,
+          editTags: [],
+          editNote: "",
+          editedFixed: true,
+        });
+        replaced++;
+      }
+    }
+    e.target.value = "";
+    flashCopy(`${replaced} Edited Photo(s) Replaced!`);
+    refresh();
+  }
+
+  async function handleQuickAutoFix(photo, mode) {
+    const fixedUrl = await autoEnhancePhoto(photo.dataUrl, mode);
+    await updatePhoto(photo.id, {
+      dataUrl: fixedUrl,
+      editTags: [],
+      editNote: "",
+      editedFixed: true,
+    });
+    flashCopy(`AI Auto-Fix applied to ${photo.fileName}`);
+    refresh();
+  }
+
+  if (!wedding) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
+        <p className="text-lg font-bold text-white">Wedding not found</p>
+        <button
+          onClick={() => navigate(studio ? `/s/${studio.id}` : "/studio")}
+          className="mt-4 rounded-xl bg-[#00E5FF] px-5 py-2.5 text-sm font-bold text-[#070B14]"
+        >
+          Back to Studio
+        </button>
+      </div>
+    );
+  }
+
+  const activePhotos = photos.filter((p) => !p.deleted);
+  const selectedPhotos = photos.filter((p) => !p.deleted && p.albumSelected);
+  const editPhotos = photos.filter(
+    (p) => !p.deleted && ((p.editTags && p.editTags.length > 0) || p.editNote)
+  );
+  const deletedPhotos = photos.filter((p) => p.deleted || p.privateOnly);
+
+  const tabs = [
+    { key: "qr", label: "QR Standee", icon: QrCode },
+    { key: "upload", label: `Bulk Upload (${activePhotos.length})`, icon: Upload },
+    { key: "album", label: `Album Selected (${selectedPhotos.length})`, icon: Heart },
+    { key: "editing", label: `Needs Editing (${editPhotos.length})`, icon: Sparkles },
+    { key: "deleted", label: `Deleted / Private (${deletedPhotos.length})`, icon: Trash2 },
+    { key: "leads", label: `Guest Leads (${leads.length})`, icon: Users },
+  ];
+
+  return (
+    <div className="min-h-screen pb-16">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#070B14]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => navigate(studio ? `/s/${studio.id}` : "/studio")}
+              className="rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-slate-300 transition hover:border-slate-500 hover:text-white"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div>
+              <h1 className="text-lg font-extrabold text-white sm:text-xl">
+                {wedding.title} <span className="text-slate-500">— Control Center</span>
+              </h1>
+              <p className="text-xs text-slate-400">
+                {wedding.date} • {wedding.city} • Family PIN:{" "}
+                <span className="font-mono font-bold text-[#FFD54F]">{wedding.familyPin}</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Watermark Toggle */}
+            <button
+              onClick={toggleWatermark}
+              className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                wedding.watermarkEnabled
+                  ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+              }`}
+            >
+              <Shield className="h-4 w-4" />
+              Watermark: {wedding.watermarkEnabled ? "ON (Protected)" : "OFF (Clean HD)"}
+            </button>
+
+            <a
+              href={guestLink}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1.5 rounded-xl bg-[#00E5FF] px-3.5 py-2 text-xs font-bold text-[#070B14] transition hover:bg-cyan-300"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Open Guest Page
+            </a>
+          </div>
+        </div>
+
+        {/* 6 Horizontal Tabs */}
+        <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 pb-3 sm:px-6">
+          {tabs.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.key;
+            return (
+              <button
+                key={t.key}
+                onClick={() => setTab(t.key)}
+                className={`flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                  active
+                    ? "border-[#FFD54F] bg-[#FFD54F]/15 text-[#FFD54F]"
+                    : "border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-white"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {/* Toast Notification */}
+      {copiedMsg && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl border border-emerald-400/40 bg-slate-900 px-4 py-3 text-sm font-bold text-emerald-300 shadow-2xl">
+          <Check className="h-4 w-4" />
+          {copiedMsg}
+        </div>
+      )}
+
+      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+        {/* TAB 1: QR STANDEE & LINKS */}
+        {tab === "qr" && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Printable Standee Preview */}
+            <div
+              id="qr-standee-print"
+              className="glass-card flex flex-col items-center rounded-3xl border border-[#00E5FF]/40 p-8 text-center"
+            >
+              <span className="rounded-full border border-[#00E5FF]/30 bg-[#00E5FF]/10 px-4 py-1 text-xs font-bold uppercase tracking-wider text-[#00E5FF]">
+                {studio?.name} • {studio?.city}
+              </span>
+              <h2 className="mt-4 text-3xl font-extrabold text-white">{wedding.title}</h2>
+              <p className="mt-1 text-sm text-slate-400">{wedding.date}</p>
+              {qrUrl && (
+                <div className="mt-6 rounded-3xl bg-white p-4 shadow-xl">
+                  <img src={qrUrl} alt="Wedding QR Code" className="h-60 w-60" />
+                </div>
+              )}
+              <p className="mt-6 text-xl font-bold text-[#FFD54F]">
+                Apni Shaadi HD Photos Paaiye
+              </p>
+              <p className="mt-1 text-sm text-slate-300">
+                QR Scan Karo • 1 Selfie Lo • 2 Second Mein Photos Download Karo
+              </p>
+              <p className="mt-4 text-xs text-slate-500">Powered by ShadiSnap AI • NexaFlow Studio</p>
+            </div>
+
+            {/* Share & Print Actions */}
+            <div className="space-y-4">
+              <div className="glass-card rounded-3xl p-6">
+                <h3 className="text-lg font-bold text-white">Venue QR Standee Actions</h3>
+                <p className="mt-1 text-xs text-slate-400">
+                  Is QR poster ko A4 print nikal kar shaadi ke entry gate / dining counter par laga dein.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    onClick={() => window.print()}
+                    className="flex items-center gap-2 rounded-xl bg-[#FFD54F] px-5 py-3 text-sm font-bold text-[#070B14] hover:bg-amber-300"
+                  >
+                    <Printer className="h-4 w-4" />
+                    Print / Save A4 QR Standee PDF
+                  </button>
+                  {qrUrl && (
+                    <a
+                      href={qrUrl}
+                      download={`${wedding.id}_QR.png`}
+                      className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-5 py-3 text-sm font-bold text-white hover:border-slate-500"
+                    >
+                      <Download className="h-4 w-4" />
+                      Download QR PNG
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="glass-card rounded-3xl p-6 space-y-4">
+                <h3 className="text-base font-bold text-white">Direct Share Links</h3>
+                <div>
+                  <label className="text-xs font-semibold text-slate-400">
+                    1. Guest Selfie Link (Sabhi Mehmaanon ke liye)
+                  </label>
+                  <div className="mt-1.5 flex gap-2">
+                    <input
+                      readOnly
+                      value={guestLink}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-[#00E5FF]"
+                    />
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(guestLink);
+                        flashCopy("Guest Link Copied!");
+                      }}
+                      className="rounded-xl bg-slate-800 px-3.5 text-xs font-bold text-white hover:bg-slate-700"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-[#FFD54F]">
+                    2. Dulha-Dulhan Family Master Link (PIN: {wedding.familyPin})
+                  </label>
+                  <div className="mt-1.5 flex gap-2">
+                    <input
+                      readOnly
+                      value={familyLink}
+                      className="w-full rounded-xl border border-[#FFD54F]/40 bg-slate-900 px-3 py-2 text-xs text-[#FFD54F]"
+                    />
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(familyLink);
+                        flashCopy("Family PIN Link Copied!");
+                      }}
+                      className="rounded-xl bg-[#FFD54F] px-3.5 text-xs font-bold text-[#070B14]"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: BULK UPLOAD & AI INDEXING */}
+        {tab === "upload" && (
+          <div className="space-y-6">
+            <div className="glass-card rounded-3xl border-2 border-dashed border-[#00E5FF]/40 p-8 text-center">
+              <Upload className="mx-auto h-10 w-10 text-[#00E5FF]" />
+              <h2 className="mt-3 text-xl font-bold text-white">
+                Bulk Upload Wedding Photos (Auto HD Compress + AI Face Scan)
+              </h2>
+              <p className="mt-1 text-sm text-slate-400">
+                Apne PC se 10, 50 ya 500 wedding photos select karein — browser me hi HD compress hokar AI sabhi chehre index kar lega!
+              </p>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/*"
+                onChange={handleBulkUpload}
+                className="hidden"
+              />
+              <input
+                ref={replaceInputRef}
+                type="file"
+                multiple
+                accept="image/*"
+                onChange={handleReplaceEdited}
+                className="hidden"
+              />
+
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                <button
+                  disabled={uploadState.running}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="glow-cyan flex items-center gap-2 rounded-xl bg-[#00E5FF] px-6 py-3 text-sm font-extrabold text-[#070B14] transition hover:bg-cyan-300 disabled:opacity-50"
+                >
+                  <Upload className="h-4 w-4" />
+                  {uploadState.running ? "AI Scanning..." : "Select Wedding Photos"}
+                </button>
+                <button
+                  onClick={() => replaceInputRef.current?.click()}
+                  className="flex items-center gap-2 rounded-xl border border-[#FFD54F]/50 bg-[#FFD54F]/10 px-5 py-3 text-sm font-bold text-[#FFD54F] hover:bg-[#FFD54F]/20"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Replace Edited Photos (Same Filename)
+                </button>
+              </div>
+
+              {uploadState.status && (
+                <div className="mx-auto mt-5 max-w-xl">
+                  <p className="text-xs font-semibold text-[#00E5FF]">{uploadState.status}</p>
+                  {uploadState.total > 0 && (
+                    <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#00E5FF] to-[#FFD54F] transition-all"
+                        style={{
+                          width: `${Math.round((uploadState.done / uploadState.total) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Uploaded Photos Grid */}
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+              {activePhotos.map((p) => (
+                <div
+                  key={p.id}
+                  className="glass-card group relative overflow-hidden rounded-2xl"
+                >
+                  <img
+                    src={p.dataUrl}
+                    alt={p.fileName}
+                    className="aspect-[4/5] w-full object-cover"
+                  />
+                  <div className="absolute left-2 top-2 flex flex-wrap gap-1">
+                    <span className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-[#00E5FF] backdrop-blur-md">
+                      {p.faceCount || 0} Faces AI
+                    </span>
+                    {p.albumSelected && (
+                      <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                        Album ❤️
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-2.5">
+                    <p className="truncate text-xs font-semibold text-slate-200">{p.fileName}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: ALBUM PRINT SELECTED + LIGHTROOM & .BAT EXPORT */}
+        {tab === "album" && (
+          <div className="space-y-6">
+            <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  ❤️ Dulha-Dulhan Album Print Selection ({selectedPhotos.length} / {wedding.albumLimit})
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  1-Click me Lightroom me filter karein ya .BAT file download karke apne PC ke RAW folder me double-click karein!
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  disabled={!selectedPhotos.length}
+                  onClick={() => {
+                    navigator.clipboard.writeText(buildLightroomFilterString(selectedPhotos));
+                    flashCopy(`Lightroom Filter Copied (${selectedPhotos.length} files)!`);
+                  }}
+                  className="flex items-center gap-2 rounded-xl bg-[#00E5FF] px-4 py-2.5 text-xs font-extrabold text-[#070B14] hover:bg-cyan-300 disabled:opacity-40"
+                >
+                  <Copy className="h-4 w-4" />
+                  Copy Lightroom Filter
+                </button>
+                <button
+                  disabled={!selectedPhotos.length && !editPhotos.length}
+                  onClick={() => {
+                    downloadWindowsSortBat(wedding.title, selectedPhotos, editPhotos);
+                    flashCopy("Windows .BAT Auto-Sorter Downloaded!");
+                  }}
+                  className="glow-gold flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14] hover:bg-amber-300 disabled:opacity-40"
+                >
+                  <Download className="h-4 w-4" />
+                  Download .BAT Auto-Sort
+                </button>
+              </div>
+            </div>
+
+            {selectedPhotos.length === 0 ? (
+              <div className="glass-card rounded-3xl p-12 text-center text-sm text-slate-400">
+                Abhi tak Dulha-Dulhan ne koi photo ❤️ select nahi ki hai. Family PIN Link open karke test karein!
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+                {selectedPhotos.map((p) => (
+                  <div key={p.id} className="glass-card overflow-hidden rounded-2xl border-rose-500/40">
+                    <img src={p.dataUrl} alt={p.fileName} className="aspect-[4/5] w-full object-cover" />
+                    <div className="p-3">
+                      <p className="truncate text-xs font-bold text-white">{p.fileName}</p>
+                      {p.editTags?.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {p.editTags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#FFD54F]"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: NEEDS EDITING (DARK/LIGHT FIX + CLIENT NOTES) */}
+        {tab === "editing" && (
+          <div className="space-y-5">
+            <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-3xl p-6">
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                  🎨 Client Edit Requests ({editPhotos.length})
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Yahan dark/bright photos par 1-Click AI Quick Light Fix karein ya Photoshop me edit karke Replace karein.
+                </p>
+              </div>
+              <button
+                onClick={() => replaceInputRef.current?.click()}
+                className="flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14]"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Replace Edited Photos
+              </button>
+            </div>
+
+            {editPhotos.length === 0 ? (
+              <div className="glass-card rounded-3xl p-12 text-center text-sm text-slate-400">
+                Koi edit request pending nahi hai!
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {editPhotos.map((p) => (
+                  <div key={p.id} className="glass-card overflow-hidden rounded-2xl border-amber-500/40">
+                    <img src={p.dataUrl} alt={p.fileName} className="aspect-[4/3] w-full object-cover" />
+                    <div className="p-4">
+                      <p className="text-sm font-bold text-white">{p.fileName}</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {(p.editTags || []).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-bold text-[#FFD54F]"
+                          >
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                      {p.editNote && (
+                        <p className="mt-2 rounded-xl bg-slate-900 p-2.5 text-xs text-slate-300">
+                          Note: "{p.editNote}"
+                        </p>
+                      )}
+                      <div className="mt-3 flex gap-2">
+                        <button
+                          onClick={() => handleQuickAutoFix(p, "brighten")}
+                          className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#00E5FF] py-2 text-xs font-bold text-[#070B14]"
+                        >
+                          <Sun className="h-3.5 w-3.5" />
+                          AI Brighten
+                        </button>
+                        <button
+                          onClick={() => handleQuickAutoFix(p, "reduce-light")}
+                          className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 py-2 text-xs font-bold text-white"
+                        >
+                          Fix Overlight
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: DELETED & PRIVATE PHOTOS */}
+        {tab === "deleted" && (
+          <div className="space-y-5">
+            <div className="glass-card rounded-3xl p-6">
+              <h2 className="text-lg font-bold text-white">
+                🗑️ Client Deleted / Hidden Photos ({deletedPhotos.length})
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Ye photos sabhi 500 mehmaanon se turant hide ho chuki hain. Aap chahein toh Restore karein ya Permanently Wipe kar dein.
+              </p>
+            </div>
+            {deletedPhotos.length === 0 ? (
+              <div className="glass-card rounded-3xl p-12 text-center text-sm text-slate-400">
+                Koi deleted ya private photo nahi hai.
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+                {deletedPhotos.map((p) => (
+                  <div key={p.id} className="glass-card overflow-hidden rounded-2xl border-rose-500/30">
+                    <img
+                      src={p.dataUrl}
+                      alt={p.fileName}
+                      className="aspect-[4/5] w-full object-cover opacity-65"
+                    />
+                    <div className="p-3">
+                      <p className="truncate text-xs font-bold text-white">{p.fileName}</p>
+                      <span className="mt-1 inline-block text-[10px] font-bold text-rose-400">
+                        {p.deleted ? "CLIENT DELETED" : "PRIVATE (FAMILY ONLY)"}
+                      </span>
+                      <div className="mt-2.5 flex gap-2">
+                        <button
+                          onClick={async () => {
+                            await updatePhoto(p.id, { deleted: false, privateOnly: false });
+                            refresh();
+                          }}
+                          className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-slate-800 py-1.5 text-[11px] font-bold text-white"
+                        >
+                          <RotateCcw className="h-3 w-3" /> Restore
+                        </button>
+                        <button
+                          onClick={async () => {
+                            await hardDeletePhoto(p.id);
+                            flashCopy("Permanently Wiped!");
+                            refresh();
+                          }}
+                          className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-rose-600 py-1.5 text-[11px] font-bold text-white"
+                        >
+                          <Trash2 className="h-3 w-3" /> Wipe
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 6: GUEST LEADS & 1-CLICK WHATSAPP NOTIFY (ZERO API COST!) */}
+        {tab === "leads" && (
+          <div className="glass-card overflow-hidden rounded-3xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-6">
+              <div>
+                <h2 className="text-lg font-bold text-white">
+                👥 Guest Leads & 1-Click WhatsApp Delivery ({leads.length})
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Bina WhatsApp API ke — har guest ke naam ke aage green button dabate hi ready message ke sath WhatsApp khul jayega!
+                </p>
+              </div>
+              {leads.length > 0 && (
+                <button
+                  onClick={() => {
+                    const rows = [
+                      ["Name", "WhatsApp", "Matched Photos", "Booking Enquiry"],
+                      ...leads.map((l) => [
+                        `"${(l.name || "").replace(/"/g, '""')}"`,
+                        l.whatsapp || "",
+                        l.matchedCount || 0,
+                        l.enquiredBooking ? "YES" : "NO",
+                      ]),
+                    ];
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(
+                      new Blob([rows.map((r) => r.join(",")).join("\n")], {
+                        type: "text/csv;charset=utf-8;",
+                      })
+                    );
+                    a.download = `${wedding.id}_guest_leads.csv`;
+                    a.click();
+                    flashCopy("Leads CSV Downloaded!");
+                  }}
+                  className="flex items-center gap-2 rounded-xl border border-[#00E5FF]/40 bg-[#00E5FF]/10 px-4 py-2 text-xs font-bold text-[#00E5FF] hover:bg-[#00E5FF]/20"
+                >
+                  <Download className="h-4 w-4" />
+                  Export Excel / CSV
+                </button>
+              )}
+            </div>
+            {leads.length === 0 ? (
+              <div className="p-12 text-center text-sm text-slate-400">
+                Abhi tak kisi guest ne selfie scan nahi ki hai. "Open Guest Page" click karke test karein!
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-800">
+                {leads.map((lead) => {
+                  const waNum = (lead.whatsapp || "").replace(/\D/g, "");
+                  const waText = encodeURIComponent(
+                    `Namaste ${lead.name} ji! ${wedding.title} ki aapki ${lead.matchedCount} HD photos ready hain. Yahan dekhein & download karein: ${guestLink} — ${studio?.name}`
+                  );
+                  return (
+                    <div
+                      key={lead.id}
+                      className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-bold text-white">{lead.name}</p>
+                          {lead.enquiredBooking && (
+                            <span className="rounded-full bg-[#FFD54F]/20 px-2.5 py-0.5 text-[10px] font-bold text-[#FFD54F]">
+                              BOOKING ENQUIRY ★
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          WhatsApp: {lead.whatsapp || "N/A"} • Matched: {lead.matchedCount} HD Photos
+                        </p>
+                      </div>
+                      <a
+                        href={`https://wa.me/${waNum.startsWith("91") ? waNum : `91${waNum}`}?text=${waText}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-[#070B14] transition hover:bg-emerald-400"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        Send on WhatsApp
+                      </a>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

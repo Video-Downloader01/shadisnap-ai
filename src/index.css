@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #070B14;
+    background-image: radial-gradient(circle at 12% 10%, rgba(0, 229, 255, 0.08), transparent 36%),
+                      radial-gradient(circle at 88% 85%, rgba(255, 213, 79, 0.08), transparent 38%);
+    background-attachment: fixed;
+  }
+}
+
+.glass-card {
+  background: rgba(15, 23, 42, 0.84);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.glow-cyan {
+  box-shadow: 0 0 24px rgba(0, 229, 255, 0.22);
+}
+
+.glow-gold {
+  box-shadow: 0 0 24px rgba(255, 213, 79, 0.24);
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #qr-standee-print, #qr-standee-print * {
+    visibility: visible;
+  }
+  #qr-standee-print {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 32px !important;
+    box-shadow: none !important;
+  }
+}
