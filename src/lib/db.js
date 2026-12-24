@@ -1,3 +1,7 @@
+// ShadiSnap AI Dual-Mode Database Layer
+// Automatically uses Supabase Cloud + pgvector when .env keys exist,
+// and gracefully falls back to Local IndexedDB when offline!
+
 import { supabase, isCloudEnabled } from "./cloudConfig";
 
 const DB_NAME = "shadisnap_ai_db_v1";
@@ -57,6 +61,7 @@ export const DEFAULT_STUDIOS = [
     whatsapp: "919876543210",
     instagram: "@royalstudio.hisar",
     initials: "RS",
+    logoUrl: "",
     passcode: "1234",
     plan: "Pro Monthly (₹2,999)",
     active: true,
@@ -81,6 +86,7 @@ export const DEFAULT_WEDDINGS = [
   },
 ];
 
+// --- ROW MAPPERS (snake_case <-> camelCase) ---
 function mapStudioRow(r) {
   if (!r) return null;
   return {
@@ -91,6 +97,7 @@ function mapStudioRow(r) {
     whatsapp: r.whatsapp || "",
     instagram: r.instagram || "",
     initials: r.initials || "ST",
+    logoUrl: r.logo_url || "",
     passcode: r.passcode || "1234",
     plan: r.plan || "Free Trial",
     active: r.active !== false,
@@ -110,7 +117,7 @@ function mapWeddingRow(r) {
     city: r.city || "",
     familyPin: r.family_pin || "4582",
     watermarkEnabled: r.watermark_enabled !== false,
-    albumLimit: r.album_limit || 0,
+    albumLimit: Number(r.album_limit) || 0,
     expiresAt: Number(r.expires_at) || Date.now() + 86400000 * 30,
     createdAt: Number(r.created_at) || Date.now(),
   };
@@ -143,16 +150,6 @@ function mapPhotoRow(r) {
 
 function mapLeadRow(r) {
   if (!r) return null;
-  let selfieDescriptor = null;
-  if (typeof r.selfie_embedding === "string") {
-    try {
-      selfieDescriptor = JSON.parse(r.selfie_embedding);
-    } catch {
-      selfieDescriptor = null;
-    }
-  } else if (Array.isArray(r.selfie_embedding)) {
-    selfieDescriptor = r.selfie_embedding;
-  }
   return {
     id: r.id,
     weddingId: r.wedding_id,
@@ -162,11 +159,12 @@ function mapLeadRow(r) {
     matchedCount: r.matched_count || 0,
     enquiredBooking: Boolean(r.enquired_booking),
     token: r.token || "",
-    selfieDescriptor,
+    selfieDescriptor: typeof r.selfie_embedding === "string" ? JSON.parse(r.selfie_embedding) : Array.isArray(r.selfie_embedding) ? r.selfie_embedding : null,
     createdAt: Number(r.created_at) || Date.now(),
   };
 }
 
+// --- SUPER ADMIN CONFIG ---
 export async function getAdminConfig() {
   if (isCloudEnabled) {
     const { data } = await supabase.from("admin_config").select("*").eq("id", "main").maybeSingle();
@@ -198,6 +196,7 @@ export async function saveAdminConfig(cfg) {
   return kvSet("admin_config", cfg);
 }
 
+// --- STUDIOS ---
 export async function getStudios() {
   if (isCloudEnabled) {
     const { data } = await supabase.from("studios").select("*").order("created_at", { ascending: false });
@@ -235,6 +234,7 @@ export async function saveStudio(studio) {
       whatsapp: studio.whatsapp || "",
       instagram: studio.instagram || "",
       initials: studio.initials || "ST",
+      logo_url: studio.logoUrl || "",
       passcode: studio.passcode || "1234",
       plan: studio.plan || "Free Trial",
       active: studio.active !== false,
@@ -261,13 +261,15 @@ export async function createStudio(data) {
     .replace(/(^-|-$)/g, "")
     .slice(0, 32);
   let id = base || `studio-${Math.floor(100 + Math.random() * 900)}`;
-  if (list.some((s) => s.id === id)) id = `${id}-${Math.floor(10 + Math.random() * 89)}`;
+  if (list.some((s) => s.id === id)) {
+    id = `${id}-${Math.floor(10 + Math.random() * 89)}`;
+  }
   const words = (data.name || "ST").trim().split(/\s+/);
   const initials =
     data.initials?.trim().toUpperCase() ||
     (words.length >= 2 ? words[0][0] + words[1][0] : (data.name || "ST").slice(0, 2)).toUpperCase();
 
-  return saveStudio({
+  const newStudio = {
     id,
     name: data.name.trim(),
     ownerName: (data.ownerName || "").trim(),
@@ -275,13 +277,15 @@ export async function createStudio(data) {
     whatsapp: (data.whatsapp || "").replace(/\D/g, ""),
     instagram: (data.instagram || "").trim(),
     initials,
+    logoUrl: (data.logoUrl || "").trim(),
     passcode: (data.passcode || String(Math.floor(1000 + Math.random() * 9000))).trim(),
     plan: data.plan || "Free Trial",
     active: true,
     cloudinaryCloudName: (data.cloudinaryCloudName || "").trim(),
     cloudinaryUploadPreset: (data.cloudinaryUploadPreset || "").trim(),
     createdAt: Date.now(),
-  });
+  };
+  return saveStudio(newStudio);
 }
 
 export async function updateStudio(studioId, patch) {
@@ -302,6 +306,7 @@ export async function deleteStudio(studioId) {
   return true;
 }
 
+// --- WEDDINGS ---
 export async function getWeddings(studioId = null) {
   if (isCloudEnabled) {
     let q = supabase.from("weddings").select("*").order("created_at", { ascending: false });
@@ -315,7 +320,10 @@ export async function getWeddings(studioId = null) {
 }
 
 export async function createWedding(data, studioId = DEFAULT_STUDIOS[0].id) {
-  const slugBase = data.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+  const slugBase = data.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
   const id = `${slugBase || "wedding"}-${Math.floor(100 + Math.random() * 900)}`;
   const newW = {
     id,
@@ -382,6 +390,7 @@ export async function deleteWedding(id) {
   return true;
 }
 
+// --- PHOTOS + PGVECTOR FACES ---
 export async function getPhotosByWedding(weddingId) {
   if (isCloudEnabled) {
     const { data } = await supabase
@@ -396,7 +405,8 @@ export async function getPhotosByWedding(weddingId) {
     const tx = db.transaction("photos", "readonly");
     const idx = tx.objectStore("photos").index("weddingId");
     const req = idx.getAll(weddingId);
-    req.onsuccess = () => resolve((req.result || []).sort((a, b) => b.createdAt - a.createdAt));
+    req.onsuccess = () =>
+      resolve((req.result || []).sort((a, b) => b.createdAt - a.createdAt));
     req.onerror = () => resolve([]);
   });
 }
@@ -451,16 +461,16 @@ export async function savePhoto(photo) {
     });
     if (error) throw error;
 
+    // Save all 128-d face vectors into pgvector table
     const descriptors = photo.faceDescriptors || [];
     if (descriptors.length > 0) {
       await supabase.from("photo_faces").delete().eq("photo_id", photo.id);
-      await supabase.from("photo_faces").insert(
-        descriptors.map((vec) => ({
-          photo_id: photo.id,
-          wedding_id: photo.weddingId,
-          embedding: `[${vec.join(",")}]`,
-        }))
-      );
+      const faceRows = descriptors.map((vec) => ({
+        photo_id: photo.id,
+        wedding_id: photo.weddingId,
+        embedding: `[${vec.join(",")}]`,
+      }));
+      await supabase.from("photo_faces").insert(faceRows);
     }
     return photo;
   }
@@ -516,6 +526,7 @@ export async function hardDeletePhoto(photoId) {
   });
 }
 
+// 30-Day Storage Saver: Clears all cloud photos of a finished wedding while keeping Guest Leads!
 export async function clearWeddingPhotosOnly(weddingId) {
   if (isCloudEnabled) {
     await supabase.from("photos").delete().eq("wedding_id", weddingId);
@@ -526,7 +537,8 @@ export async function clearWeddingPhotosOnly(weddingId) {
   return true;
 }
 
-export async function matchPhotosInCloud(weddingId, selfieDescriptor, threshold = 0.56) {
+// Fast Server-Side pgvector Match (Returns ALL matched photos of that guest — NO limit!)
+export async function matchPhotosInCloud(weddingId, selfieDescriptor, threshold = 0.54) {
   if (!isCloudEnabled) return null;
   const { data, error } = await supabase.rpc("match_wedding_photos", {
     p_wedding_id: weddingId,
@@ -540,6 +552,7 @@ export async function matchPhotosInCloud(weddingId, selfieDescriptor, threshold 
   return (data || []).map(mapPhotoRow);
 }
 
+// --- GUEST LEADS ---
 export async function getLeads(weddingId = null, studioId = null) {
   if (isCloudEnabled) {
     let q = supabase.from("guest_leads").select("*").order("created_at", { ascending: false });

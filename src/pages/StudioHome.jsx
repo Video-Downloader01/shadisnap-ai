@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Camera,
@@ -17,6 +17,8 @@ import {
   Lock,
   PauseCircle,
   MessageCircle,
+  Upload,
+  Loader2,
 } from "lucide-react";
 import {
   getAdminConfig,
@@ -28,11 +30,14 @@ import {
   getAllPhotosCount,
   getLeads,
 } from "../lib/db";
+import { uploadImageToCloudinary } from "../lib/cloudConfig";
+import { compressToHD } from "../lib/imageTools";
 
 export default function StudioHome() {
   const { studioId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const logoInputRef = useRef(null);
 
   const [adminCfg, setAdminCfg] = useState(null);
   const [studio, setStudio] = useState(null);
@@ -46,6 +51,7 @@ export default function StudioHome() {
   const [leads, setLeads] = useState([]);
   const [showNewModal, setShowNewModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [logoUploading, setLogoUploading] = useState(false);
 
   const [newForm, setNewForm] = useState({
     title: "",
@@ -108,6 +114,27 @@ export default function StudioHome() {
     setPinInput("");
   }
 
+  async function handleLogoUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLogoUploading(true);
+    try {
+      const { dataUrl } = await compressToHD(file, 450, 0.92);
+      const uploadedUrl = await uploadImageToCloudinary(
+        dataUrl,
+        `studio_logo_${Date.now()}.jpg`,
+        studio,
+        "studio-logos"
+      );
+      setStudioForm((prev) => ({ ...prev, logoUrl: uploadedUrl }));
+    } catch (err) {
+      console.error("Logo upload failed", err);
+    } finally {
+      setLogoUploading(false);
+      e.target.value = "";
+    }
+  }
+
   async function handleCreateWedding(e) {
     e.preventDefault();
     if (!newForm.title.trim() || !studio) return;
@@ -151,6 +178,7 @@ export default function StudioHome() {
 
   if (!studio) return null;
 
+  // Suspended / Paused Account Gate
   if (studio.active === false) {
     const waSupport = (adminCfg?.supportWhatsapp || "919876543210").replace(/\D/g, "");
     return (
@@ -177,14 +205,24 @@ export default function StudioHome() {
     );
   }
 
+  // Studio Passcode Login Gate
   if (!unlocked) {
     return (
-      <div className="flex min-h-screen items-center justify-center px-4">
-        <div className="glass-card w-full max-w-sm rounded-3xl border border-slate-700/80 p-7 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#00E5FF] to-blue-600 text-lg font-extrabold text-[#070B14]">
-            {studio.initials || "ST"}
-          </div>
-          <h1 className="mt-4 text-xl font-extrabold text-white">{studio.name}</h1>
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4">
+        <div className="pointer-events-none absolute -top-24 left-1/3 h-72 w-72 rounded-full bg-[#FFD54F]/15 blur-3xl animate-float-slow" />
+        <div className="glass-card animate-fade-up relative z-10 w-full max-w-sm rounded-3xl border border-[#FFD54F]/30 p-7 text-center">
+          {studio.logoUrl ? (
+            <img
+              src={studio.logoUrl}
+              alt={studio.name}
+              className="mx-auto h-16 w-16 rounded-2xl border-2 border-[#FFD54F]/60 bg-slate-900 object-cover shadow-lg shadow-amber-500/20"
+            />
+          ) : (
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#FFD54F] to-amber-600 text-lg font-extrabold text-[#070B14]">
+              {studio.initials || "ST"}
+            </div>
+          )}
+          <h1 className="font-royal-serif mt-4 text-2xl font-extrabold text-white">{studio.name}</h1>
           <p className="mt-1 text-xs text-slate-400">
             {studio.city} • Powered by ShadiSnap AI
           </p>
@@ -197,7 +235,7 @@ export default function StudioHome() {
               placeholder="Enter Studio Passcode"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
-              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-center font-mono text-lg tracking-widest text-[#FFD54F] outline-none focus:border-[#00E5FF]"
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-center font-mono text-lg tracking-widest text-[#FFD54F] outline-none focus:border-[#FFD54F]"
             />
             {pinError && <p className="text-xs font-semibold text-rose-400">{pinError}</p>}
             <button
@@ -217,15 +255,24 @@ export default function StudioHome() {
 
   return (
     <div className="min-h-screen pb-16">
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#070B14]/90 backdrop-blur-xl">
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-30 border-b border-amber-500/15 bg-[#070B14]/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-[#00E5FF] to-blue-600 font-extrabold text-[#070B14] shadow-lg shadow-cyan-500/20">
-              <Camera className="h-6 w-6" />
-            </div>
+            {studio.logoUrl ? (
+              <img
+                src={studio.logoUrl}
+                alt={studio.name}
+                className="h-12 w-12 rounded-xl border border-[#FFD54F]/50 bg-slate-900 object-cover shadow-lg shadow-amber-500/15"
+              />
+            ) : (
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFD54F] to-amber-500 font-extrabold text-[#070B14] shadow-lg shadow-amber-500/20">
+                <Camera className="h-6 w-6" />
+              </div>
+            )}
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
+                <h1 className="font-royal-serif text-lg font-extrabold tracking-tight text-white sm:text-xl">
                   {studio.name}
                 </h1>
                 <span className="hidden rounded-full border border-[#FFD54F]/30 bg-[#FFD54F]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFD54F] sm:inline-block">
@@ -241,10 +288,10 @@ export default function StudioHome() {
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               onClick={() => setShowSettings(true)}
-              className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-slate-500 hover:bg-slate-800"
+              className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-[#FFD54F]/50 hover:bg-slate-800"
             >
-              <Settings className="h-4 w-4 text-slate-400" />
-              <span className="hidden sm:inline">Studio Profile</span>
+              <Settings className="h-4 w-4 text-[#FFD54F]" />
+              <span className="hidden sm:inline">Studio Profile & Logo</span>
             </button>
             <button
               onClick={handleLock}
@@ -264,7 +311,8 @@ export default function StudioHome() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 pt-8 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 animate-fade-up">
+        {/* KPI Row */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <KpiCard
             icon={<Calendar className="h-5 w-5 text-[#00E5FF]" />}
@@ -292,11 +340,12 @@ export default function StudioHome() {
           />
         </div>
 
+        {/* Weddings Grid */}
         <div className="mt-10 flex items-center justify-between">
           <div>
-            <h2 className="text-xl font-bold text-white">Your Wedding Events</h2>
+            <h2 className="font-royal-serif text-2xl font-bold text-white">Your Wedding Events</h2>
             <p className="mt-0.5 text-sm text-slate-400">
-              Kisi bhi wedding par click karke uska QR Standee, AI Upload, Album Selection aur Leads manage karein.
+              Kisi bhi wedding par click karke uska Royal QR Standee, AI Upload, Album Selection aur Leads manage karein.
             </p>
           </div>
         </div>
@@ -306,15 +355,15 @@ export default function StudioHome() {
             <div
               key={w.id}
               onClick={() => navigate(`/s/${studio.id}/wedding/${w.id}`)}
-              className="glass-card group cursor-pointer rounded-2xl p-5 transition hover:-translate-y-1 hover:border-[#00E5FF]/50"
+              className="glass-card group cursor-pointer rounded-2xl p-5 transition hover:-translate-y-1.5 hover:border-[#FFD54F]/50"
             >
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00E5FF]/30 bg-[#00E5FF]/10 px-2.5 py-1 text-[11px] font-semibold text-[#00E5FF]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#00E5FF]" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FFD54F]/30 bg-[#FFD54F]/10 px-2.5 py-1 text-[11px] font-semibold text-[#FFD54F]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#FFD54F]" />
                     LIVE EVENT
                   </span>
-                  <h3 className="mt-3 text-lg font-bold text-white group-hover:text-[#00E5FF]">
+                  <h3 className="font-royal-script mt-3 text-3xl text-white group-hover:text-[#FFD54F]">
                     {w.title}
                   </h3>
                   <p className="mt-1 text-xs text-slate-400">
@@ -350,21 +399,23 @@ export default function StudioHome() {
             </div>
           ))}
 
+          {/* Quick Add Card */}
           <button
             onClick={() => setShowNewModal(true)}
-            className="flex min-h-[195px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-800 bg-slate-900/30 p-6 text-slate-400 transition hover:border-[#FFD54F]/50 hover:bg-slate-900/60 hover:text-[#FFD54F]"
+            className="flex min-h-[205px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-800 bg-slate-900/30 p-6 text-slate-400 transition hover:border-[#FFD54F]/50 hover:bg-slate-900/60 hover:text-[#FFD54F]"
           >
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-800">
               <Plus className="h-6 w-6" />
             </div>
             <span className="mt-3 text-sm font-bold">+ Create New Wedding</span>
             <span className="mt-1 text-xs text-slate-500">
-              Auto QR Standee + AI Gallery + Album Selection
+              Royal QR Standee + AI Gallery + Unlimited Album
             </span>
           </button>
         </div>
       </main>
 
+      {/* + New Wedding Modal */}
       {showNewModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="glass-card w-full max-w-md rounded-3xl border border-slate-700 p-6">
@@ -420,7 +471,9 @@ export default function StudioHome() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-300">Album Limit (Optional — Blank = Unlimited)</label>
+                  <label className="text-xs font-semibold text-slate-300">
+                    Album Limit (Blank = Unlimited)
+                  </label>
                   <input
                     type="number"
                     placeholder="Unlimited"
@@ -448,18 +501,19 @@ export default function StudioHome() {
                 type="submit"
                 className="w-full rounded-xl bg-[#FFD54F] py-3 text-sm font-bold text-[#070B14] transition hover:bg-amber-300"
               >
-                Create Wedding & Generate QR
+                Create Wedding & Generate Royal QR
               </button>
             </form>
           </div>
         </div>
       )}
 
+      {/* Studio Settings & Logo Upload Modal */}
       {showSettings && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-3xl border border-slate-700 p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card my-auto w-full max-w-md rounded-3xl border border-slate-700 p-6">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-white">Studio Branding Settings</h3>
+              <h3 className="text-lg font-bold text-white">Studio Branding & Logo</h3>
               <button
                 onClick={() => setShowSettings(false)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
@@ -468,6 +522,62 @@ export default function StudioHome() {
               </button>
             </div>
             <form onSubmit={handleSaveStudio} className="mt-5 space-y-4">
+              {/* Upload Studio Logo */}
+              <div className="flex items-center gap-4 rounded-2xl border border-[#FFD54F]/30 bg-slate-900/80 p-3.5">
+                {studioForm.logoUrl ? (
+                  <img
+                    src={studioForm.logoUrl}
+                    alt="Studio Logo"
+                    className="h-16 w-16 shrink-0 rounded-full border-2 border-[#FFD54F] object-cover"
+                  />
+                ) : (
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-dashed border-slate-600 bg-slate-950 text-xs font-bold text-slate-500">
+                    LOGO
+                  </div>
+                )}
+                <div className="flex-1">
+                  <p className="text-xs font-bold text-white">Your Studio Logo</p>
+                  <p className="text-[11px] text-slate-400">
+                    QR ke center, Royal Standee aur Guest Page par dikhega.
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleLogoUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={logoUploading}
+                      onClick={() => logoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FFD54F] px-3 py-1.5 text-[11px] font-extrabold text-[#070B14] hover:bg-amber-300"
+                    >
+                      {logoUploading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      {logoUploading
+                        ? "Uploading..."
+                        : studioForm.logoUrl
+                        ? "Change Logo"
+                        : "Upload Studio Logo"}
+                    </button>
+                    {studioForm.logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setStudioForm({ ...studioForm, logoUrl: "" })}
+                        className="text-[11px] font-semibold text-rose-400 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label className="text-xs font-semibold text-slate-300">Studio Name</label>
                 <input

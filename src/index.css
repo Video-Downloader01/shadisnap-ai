@@ -5,35 +5,120 @@
 @layer base {
   body {
     background-color: #070B14;
-    background-image: radial-gradient(circle at 12% 10%, rgba(0, 229, 255, 0.10), transparent 38%),
-                      radial-gradient(circle at 88% 85%, rgba(255, 213, 79, 0.10), transparent 40%),
-                      radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.05), transparent 55%);
+    background-image:
+      radial-gradient(circle at 12% 8%, rgba(0, 229, 255, 0.11), transparent 36%),
+      radial-gradient(circle at 88% 85%, rgba(255, 213, 79, 0.11), transparent 40%),
+      radial-gradient(circle at 50% 45%, rgba(59, 130, 246, 0.06), transparent 55%);
     background-attachment: fixed;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
   }
+}
+
+.font-royal-script {
+  font-family: "Great Vibes", cursive;
+}
+
+.font-royal-serif {
+  font-family: "Playfair Display", Georgia, serif;
 }
 
 .glass-card {
   background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(10, 16, 30, 0.84));
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(18px);
   border: 1px solid rgba(148, 163, 184, 0.16);
-  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.25s ease;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.28s ease,
+              box-shadow 0.28s ease;
 }
-.glass-card:hover { box-shadow: 0 12px 34px rgba(0, 0, 0, 0.35); }
-.glow-cyan { box-shadow: 0 0 24px rgba(0, 229, 255, 0.26); }
-.glow-gold { box-shadow: 0 0 24px rgba(255, 213, 79, 0.28); }
 
-@keyframes orbitCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-@keyframes orbitCCW { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
-@keyframes pulseSoft { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.06); filter: brightness(1.12); } }
-@keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+.glass-card:hover {
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.42);
+}
 
-.animate-orbit-cw { animation: orbitCW 3.2s linear infinite; }
-.animate-orbit-ccw { animation: orbitCCW 4.6s linear infinite; }
-.animate-pulse-soft { animation: pulseSoft 2.2s ease-in-out infinite; }
-.animate-fade-up { animation: fadeUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.glow-cyan {
+  box-shadow: 0 0 26px rgba(0, 229, 255, 0.28);
+}
+
+.glow-gold {
+  box-shadow: 0 0 26px rgba(255, 213, 79, 0.30);
+}
+
+@keyframes orbitCW {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes orbitCCW {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes pulseSoft {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.06); filter: brightness(1.14); }
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes shimmerGold {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+.animate-orbit-cw {
+  animation: orbitCW 3.2s linear infinite;
+}
+
+.animate-orbit-ccw {
+  animation: orbitCCW 4.6s linear infinite;
+}
+
+.animate-pulse-soft {
+  animation: pulseSoft 2.2s ease-in-out infinite;
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-float-slow {
+  animation: floatSlow 5.5s ease-in-out infinite;
+}
+
+.text-shimmer-gold {
+  background: linear-gradient(90deg, #FFD54F 0%, #FFF8DC 40%, #00E5FF 65%, #FFD54F 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmerGold 5s linear infinite;
+}
 
 @media print {
-  body * { visibility: hidden; }
-  #qr-standee-print, #qr-standee-print * { visibility: visible; }
-  #qr-standee-print { position: fixed; left: 0; top: 0; width: 100%; background: #fff !important; color: #0f172a !important; padding: 32px !important; box-shadow: none !important; }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #qr-standee-print, #qr-standee-print * {
+    visibility: visible;
+  }
+  #qr-standee-print {
+    position: fixed;
+    left: 50%;
+    top: 24px;
+    transform: translateX(-50%);
+    width: 92%;
+    max-width: 540px;
+    box-shadow: none !important;
+  }
 }

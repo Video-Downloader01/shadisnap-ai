@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ShieldCheck,
   Plus,
   Building2,
   Calendar,
@@ -21,6 +20,9 @@ import {
   Settings,
   X,
   Search,
+  Upload,
+  Loader2,
+  Home,
 } from "lucide-react";
 import {
   getAdminConfig,
@@ -33,12 +35,15 @@ import {
   getAllPhotosCount,
   getLeads,
 } from "../lib/db";
-import { isCloudEnabled } from "../lib/cloudConfig";
+import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
+import { compressToHD } from "../lib/imageTools";
+import ShadiSnapLogo from "../components/ShadiSnapLogo";
 
 const PLANS = ["Free Trial", "Pro Monthly (₹2,999)", "Annual VIP (₹24,999)"];
 
 export default function SuperAdmin() {
   const navigate = useNavigate();
+  const logoInputRef = useRef(null);
   const [adminCfg, setAdminCfg] = useState(null);
   const [unlocked, setUnlocked] = useState(
     () => sessionStorage.getItem("shadisnap_super_admin") === "1"
@@ -52,6 +57,7 @@ export default function SuperAdmin() {
   const [leads, setLeads] = useState([]);
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState("");
+  const [logoUploading, setLogoUploading] = useState(false);
 
   const [showStudioModal, setShowStudioModal] = useState(false);
   const [editingStudioId, setEditingStudioId] = useState(null);
@@ -63,6 +69,9 @@ export default function SuperAdmin() {
     instagram: "",
     passcode: "",
     plan: "Free Trial",
+    logoUrl: "",
+    cloudinaryCloudName: "",
+    cloudinaryUploadPreset: "",
   });
 
   const [showAdminSettings, setShowAdminSettings] = useState(false);
@@ -70,7 +79,7 @@ export default function SuperAdmin() {
 
   function notify(msg) {
     setToast(msg);
-    setTimeout(() => setToast(""), 2400);
+    setTimeout(() => setToast(""), 2600);
   }
 
   async function refresh() {
@@ -120,6 +129,9 @@ export default function SuperAdmin() {
       instagram: "@",
       passcode: String(Math.floor(1000 + Math.random() * 9000)),
       plan: "Free Trial",
+      logoUrl: "",
+      cloudinaryCloudName: "",
+      cloudinaryUploadPreset: "",
     });
     setShowStudioModal(true);
   }
@@ -134,8 +146,34 @@ export default function SuperAdmin() {
       instagram: st.instagram || "",
       passcode: st.passcode || "1234",
       plan: st.plan || "Free Trial",
+      logoUrl: st.logoUrl || "",
+      cloudinaryCloudName: st.cloudinaryCloudName || "",
+      cloudinaryUploadPreset: st.cloudinaryUploadPreset || "",
     });
     setShowStudioModal(true);
+  }
+
+  async function handleLogoUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLogoUploading(true);
+    try {
+      const { dataUrl } = await compressToHD(file, 450, 0.92);
+      const uploadedUrl = await uploadImageToCloudinary(
+        dataUrl,
+        `studio_logo_${Date.now()}.jpg`,
+        null,
+        "studio-logos"
+      );
+      setStudioForm((prev) => ({ ...prev, logoUrl: uploadedUrl }));
+      notify("Studio Logo Uploaded!");
+    } catch (err) {
+      console.error("Logo upload error", err);
+      notify("Logo upload failed — try again");
+    } finally {
+      setLogoUploading(false);
+      e.target.value = "";
+    }
   }
 
   async function handleSaveStudio(e) {
@@ -181,12 +219,15 @@ export default function SuperAdmin() {
     notify(label);
   }
 
+  // --- PIN LOCK SCREEN ---
   if (!unlocked) {
     return (
-      <div className="flex min-h-screen items-center justify-center px-4">
-        <div className="glass-card w-full max-w-sm rounded-3xl border border-slate-700/80 p-7 text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#00E5FF] to-blue-600 text-[#070B14] shadow-lg shadow-cyan-500/20">
-            <ShieldCheck className="h-8 w-8" />
+      <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4">
+        <div className="pointer-events-none absolute -left-24 top-1/4 h-72 w-72 rounded-full bg-[#00E5FF]/15 blur-3xl animate-float-slow" />
+        <div className="pointer-events-none absolute -right-24 bottom-1/4 h-72 w-72 rounded-full bg-[#FFD54F]/15 blur-3xl animate-float-slow" />
+        <div className="glass-card animate-fade-up relative z-10 w-full max-w-sm rounded-3xl border border-slate-700/80 p-7 text-center">
+          <div className="flex justify-center">
+            <ShadiSnapLogo size={58} />
           </div>
           <h1 className="mt-4 text-2xl font-extrabold text-white">
             ShadiSnap <span className="text-[#00E5FF]">HQ</span>
@@ -233,26 +274,33 @@ export default function SuperAdmin() {
 
   return (
     <div className="min-h-screen pb-16">
+      {/* Header */}
       <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#070B14]/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-[#00E5FF] to-blue-600 text-[#070B14] shadow-lg shadow-cyan-500/20">
-              <ShieldCheck className="h-6 w-6" />
-            </div>
+            <button onClick={() => navigate("/")} title="Go to Home Website">
+              <ShadiSnapLogo size={42} />
+            </button>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-extrabold tracking-tight text-white sm:text-xl">
-                  ShadiSnap <span className="text-[#00E5FF]">Super Admin</span>
+                  ShadiSnap <span className="text-[#00E5FF]">HQ</span>
                 </h1>
                 <span className="hidden rounded-full border border-[#FFD54F]/30 bg-[#FFD54F]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFD54F] sm:inline-block">
                   {adminCfg?.brandName}
                 </span>
-                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${isCloudEnabled ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                    isCloudEnabled
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : "bg-amber-500/20 text-amber-300"
+                  }`}
+                >
                   {isCloudEnabled ? "CLOUD SYNC LIVE" : "LOCAL MODE"}
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Apne saare client photo studios ko add, link share aur control karein
+                Apne saare client photo studios ko add, logo upload, link share aur control karein
               </p>
             </div>
           </div>
@@ -263,6 +311,13 @@ export default function SuperAdmin() {
                 {toast}
               </span>
             )}
+            <button
+              onClick={() => navigate("/")}
+              title="Public Website"
+              className="rounded-xl border border-slate-700 bg-slate-900 p-2.5 text-slate-300 hover:border-[#00E5FF] hover:text-[#00E5FF]"
+            >
+              <Home className="h-4 w-4" />
+            </button>
             <button
               onClick={() => setShowAdminSettings(true)}
               className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-semibold text-slate-200 hover:border-slate-500"
@@ -288,7 +343,8 @@ export default function SuperAdmin() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 pt-8 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 animate-fade-up">
+        {/* Global SaaS KPIs */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
           <StatCard
             icon={<Building2 className="h-5 w-5 text-[#00E5FF]" />}
@@ -322,11 +378,12 @@ export default function SuperAdmin() {
           />
         </div>
 
+        {/* Search & Studio List Header */}
         <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-bold text-white">Registered Photo Studios</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Har studio ka apna alag private link aur passcode hota hai — seedha WhatsApp par bhej do.
+              Har studio ka apna logo, private link aur passcode hota hai — seedha WhatsApp par bhej do.
             </p>
           </div>
           <div className="relative w-full sm:w-72">
@@ -340,28 +397,37 @@ export default function SuperAdmin() {
           </div>
         </div>
 
+        {/* Studio Cards Grid */}
         <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {filteredStudios.map((st) => {
             const stWeddings = weddings.filter((w) => (w.studioId || studios[0]?.id) === st.id);
             const stLink = `${window.location.origin}/s/${st.id}`;
             const waNum = (st.whatsapp || "").replace(/\D/g, "");
             const waText = encodeURIComponent(
-              `Namaste ${st.ownerName || st.name} ji! Aapka *ShadiSnap AI* Studio Dashboard ready hai.\n\n🔗 Studio Link: ${stLink}\n🔑 Passcode: ${st.passcode}\n\nIs link se aap + New Wedding add karke QR Standee, AI Photo Sharing aur Dulha-Dulhan Album Selection live chala sakte hain! — ${adminCfg?.brandName || "NexaFlow Studio"}`
+              `Namaste ${st.ownerName || st.name} ji! Aapka *ShadiSnap AI* Studio Dashboard ready hai.\n\n🔗 Studio Link: ${stLink}\n🔑 Passcode: ${st.passcode}\n\nIs link se aap + New Wedding add karke Royal QR Standee, AI Photo Sharing aur Dulha-Dulhan Album Selection live chala sakte hain! — ${adminCfg?.brandName || "NexaFlow Studio"}`
             );
 
             return (
               <div
                 key={st.id}
-                className={`glass-card flex flex-col justify-between rounded-2xl p-5 transition ${
+                className={`glass-card flex flex-col justify-between rounded-2xl p-5 transition hover:-translate-y-1 ${
                   st.active === false ? "border-rose-500/40 opacity-80" : "hover:border-[#00E5FF]/50"
                 }`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sm font-extrabold text-[#00E5FF]">
-                        {st.initials || "ST"}
-                      </div>
+                      {st.logoUrl ? (
+                        <img
+                          src={st.logoUrl}
+                          alt={st.name}
+                          className="h-12 w-12 shrink-0 rounded-xl border border-[#FFD54F]/40 bg-slate-900 object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-sm font-extrabold text-[#00E5FF]">
+                          {st.initials || "ST"}
+                        </div>
+                      )}
                       <div>
                         <h3 className="text-base font-bold text-white">{st.name}</h3>
                         <p className="text-xs text-slate-400">
@@ -381,6 +447,7 @@ export default function SuperAdmin() {
                     </span>
                   </div>
 
+                  {/* Plan & Credentials */}
                   <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs">
                     <div>
                       <span className="text-[10px] text-slate-500">Plan</span>
@@ -402,6 +469,7 @@ export default function SuperAdmin() {
                   </p>
                 </div>
 
+                {/* Action Buttons */}
                 <div className="mt-5 space-y-2 border-t border-slate-800 pt-4">
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -463,9 +531,10 @@ export default function SuperAdmin() {
         </div>
       </main>
 
+      {/* Add / Edit Studio Modal */}
       {showStudioModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-3xl border border-slate-700 p-6">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card my-auto w-full max-w-md rounded-3xl border border-slate-700 p-6">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-white">
                 {editingStudioId ? "Edit Client Studio" : "+ Add New Photo Studio"}
@@ -478,11 +547,63 @@ export default function SuperAdmin() {
               </button>
             </div>
             <form onSubmit={handleSaveStudio} className="mt-4 space-y-3.5">
+              {/* Studio Logo Upload Row */}
+              <div className="flex items-center gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-3">
+                {studioForm.logoUrl ? (
+                  <img
+                    src={studioForm.logoUrl}
+                    alt="Studio Logo"
+                    className="h-14 w-14 shrink-0 rounded-full border-2 border-[#FFD54F] object-cover"
+                  />
+                ) : (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-dashed border-slate-600 bg-slate-950 text-xs font-bold text-slate-500">
+                    LOGO
+                  </div>
+                )}
+                <div className="flex-1">
+                  <p className="text-xs font-bold text-white">Studio Logo (QR + Standee Center)</p>
+                  <p className="text-[10px] text-slate-400">
+                    QR ke beech mein aur Royal Standee ke upar yahi logo dikhega!
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleLogoUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={logoUploading}
+                      onClick={() => logoInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#00E5FF]/15 px-3 py-1.5 text-[11px] font-bold text-[#00E5FF] hover:bg-[#00E5FF]/25"
+                    >
+                      {logoUploading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5" />
+                      )}
+                      {logoUploading ? "Uploading..." : studioForm.logoUrl ? "Change Logo" : "Upload Logo"}
+                    </button>
+                    {studioForm.logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setStudioForm({ ...studioForm, logoUrl: "" })}
+                        className="text-[11px] font-semibold text-rose-400 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label className="text-xs font-semibold text-slate-300">Studio Name *</label>
                 <input
                   required
-                  placeholder="e.g., Sharma Digital Films"
+                  placeholder="e.g., Apex Studio Bhadra"
                   value={studioForm.name}
                   onChange={(e) => setStudioForm({ ...studioForm, name: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
@@ -554,11 +675,29 @@ export default function SuperAdmin() {
                 </div>
               </div>
               <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-                <p className="text-[11px] font-bold text-[#00E5FF]">Own Cloudinary Storage (Optional — Free 25 Credits/Studio)</p>
-                <p className="text-[10px] text-slate-400">Khali chhodoge toh aapka default Cloudinary use hoga.</p>
+                <p className="text-[11px] font-bold text-[#00E5FF]">
+                  Own Cloudinary Storage (Optional — Free 25 Credits/Studio)
+                </p>
+                <p className="text-[10px] text-slate-400">
+                  Khali chhodoge toh aapka default Cloudinary use hoga.
+                </p>
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <input placeholder="Cloud Name (e.g. dxyz123)" value={studioForm.cloudinaryCloudName || ""} onChange={(e) => setStudioForm({ ...studioForm, cloudinaryCloudName: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-[#00E5FF]" />
-                  <input placeholder="Unsigned Preset" value={studioForm.cloudinaryUploadPreset || ""} onChange={(e) => setStudioForm({ ...studioForm, cloudinaryUploadPreset: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-[#00E5FF]" />
+                  <input
+                    placeholder="Cloud Name (e.g. dxyz123)"
+                    value={studioForm.cloudinaryCloudName || ""}
+                    onChange={(e) =>
+                      setStudioForm({ ...studioForm, cloudinaryCloudName: e.target.value })
+                    }
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-[#00E5FF]"
+                  />
+                  <input
+                    placeholder="Unsigned Preset"
+                    value={studioForm.cloudinaryUploadPreset || ""}
+                    onChange={(e) =>
+                      setStudioForm({ ...studioForm, cloudinaryUploadPreset: e.target.value })
+                    }
+                    className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-[#00E5FF]"
+                  />
                 </div>
               </div>
               <button
@@ -572,6 +711,7 @@ export default function SuperAdmin() {
         </div>
       )}
 
+      {/* Admin Settings Modal */}
       {showAdminSettings && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="glass-card w-full max-w-sm rounded-3xl border border-slate-700 p-6">

@@ -26,6 +26,7 @@ import {
   getLeadByToken,
 } from "../lib/db";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
+import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import { isCloudEnabled } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie } from "../lib/faceEngine";
 import { applyStudioWatermark } from "../lib/imageTools";
@@ -58,7 +59,7 @@ export default function GuestPortal() {
   const [scanError, setScanError] = useState("");
   const [matchedPhotos, setMatchedPhotos] = useState([]);
   const [currentLead, setCurrentLead] = useState(null);
-  const [zipLoading, setZipLoading] = useState(false);
+  const [downloadingAll, setDownloadingAll] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
 
   // Family Master PIN state
@@ -75,18 +76,29 @@ export default function GuestPortal() {
 
   async function refresh() {
     setPageLoading(true);
-    const [wList, pList] = await Promise.all([getWeddings(), getPhotosByWedding(weddingId)]);
+    const [wList, pList] = await Promise.all([
+      getWeddings(),
+      getPhotosByWedding(weddingId),
+    ]);
     const found = wList.find((w) => w.id === weddingId) || null;
     const st = await getStudioById(found?.studioId);
-    setStudio(st); setWedding(found); setAllPhotos(pList);
+    setStudio(st);
+    setWedding(found);
+    setAllPhotos(pList);
+
     const guestToken = searchParams.get("guest");
     if (guestToken && found) {
       const lead = await getLeadByToken(guestToken);
       if (lead) {
-        setCurrentLead(lead); setGuestName(lead.name || ""); setGuestPhone(lead.whatsapp || "");
+        setCurrentLead(lead);
+        setGuestName(lead.name || "");
+        setGuestPhone(lead.whatsapp || "");
         if (lead.selfieDescriptor) {
-          const matches = isCloudEnabled ? (await matchPhotosInCloud(weddingId, lead.selfieDescriptor, 0.56)) || [] : matchPhotosBySelfie(lead.selfieDescriptor, pList, 0.56);
-          setMatchedPhotos(matches); setMode("guest-gallery");
+          const matches = isCloudEnabled
+            ? (await matchPhotosInCloud(weddingId, lead.selfieDescriptor, 0.56)) || []
+            : matchPhotosBySelfie(lead.selfieDescriptor, pList, 0.56);
+          setMatchedPhotos(matches);
+          setMode("guest-gallery");
         }
       }
     }
@@ -158,9 +170,9 @@ export default function GuestPortal() {
     }
     let matches = [];
     if (isCloudEnabled) {
-      matches = (await matchPhotosInCloud(weddingId, res.descriptor, 0.54)) || [];
+      matches = (await matchPhotosInCloud(weddingId, res.descriptor, 0.56)) || [];
     } else {
-      matches = matchPhotosBySelfie(res.descriptor, allPhotos, 0.54);
+      matches = matchPhotosBySelfie(res.descriptor, allPhotos, 0.56);
     }
     const lead = await addLead({
       weddingId,
@@ -196,14 +208,14 @@ export default function GuestPortal() {
     }
   }
 
-  async function downloadAllZip(list) {
+  async function downloadAllHD(list) {
     if (!list.length) return;
-    setZipLoading(true);
+    setDownloadingAll(true);
     for (let i = 0; i < list.length; i++) {
       await downloadSinglePhoto(list[i]);
       await new Promise((r) => setTimeout(r, 450));
     }
-    setZipLoading(false);
+    setDownloadingAll(false);
   }
 
   async function handleBookStudioClick() {
@@ -239,7 +251,11 @@ export default function GuestPortal() {
   }
 
   async function markClientDelete(photo) {
-    if (!window.confirm("Ye photo sabhi mehmaanon se turant hide aur permanent delete ke liye mark ho jayegi. Confirm?"))
+    if (
+      !window.confirm(
+        "Ye photo sabhi mehmaanon se turant hide aur permanent delete ke liye mark ho jayegi. Confirm?"
+      )
+    )
       return;
     await updatePhoto(photo.id, { deleted: true, albumSelected: false });
     setActivePhoto(null);
@@ -266,7 +282,9 @@ export default function GuestPortal() {
     refresh();
   }
 
-  if (pageLoading) return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Loading Wedding Gallery..." />;
+  if (pageLoading) {
+    return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Loading Royal Wedding Gallery..." />;
+  }
   if (!wedding) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6 text-center text-slate-300">
@@ -279,18 +297,26 @@ export default function GuestPortal() {
   const selectedAlbumCount = visibleFamilyPhotos.filter((p) => p.albumSelected).length;
 
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-[#070B14] pb-24">
+    <div className="mx-auto min-h-screen max-w-md bg-[#070B14] pb-28">
       {/* Studio Branded Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-800/80 bg-[#070B14]/90 px-4 py-3.5 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-amber-500/15 bg-[#070B14]/90 px-4 py-3.5 backdrop-blur-xl">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#00E5FF] to-blue-600 text-xs font-extrabold text-[#070B14]">
-            {studio?.initials || "RS"}
-          </div>
+          {studio?.logoUrl ? (
+            <img
+              src={studio.logoUrl}
+              alt={studio.name}
+              className="h-10 w-10 rounded-full border border-[#FFD54F]/60 bg-slate-900 object-cover"
+            />
+          ) : (
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#FFD54F] to-amber-500 text-xs font-extrabold text-[#070B14]">
+              {studio?.initials || "SS"}
+            </div>
+          )}
           <div>
-            <p className="text-sm font-extrabold tracking-tight text-white">
+            <p className="font-royal-serif text-sm font-extrabold tracking-tight text-white">
               {studio?.name}
             </p>
-            <p className="text-[11px] text-slate-400">{wedding.title}</p>
+            <p className="text-[11px] text-[#FFD54F]">{wedding.title}</p>
           </div>
         </div>
 
@@ -307,20 +333,22 @@ export default function GuestPortal() {
 
       {/* VIEW 1: GUEST SELFIE SCANNER */}
       {mode === "guest-selfie" && (
-        <div className="px-4 pt-6">
+        <div className="px-4 pt-6 animate-fade-up">
           <div className="text-center">
-            <span className="rounded-full border border-[#00E5FF]/30 bg-[#00E5FF]/10 px-3 py-1 text-[11px] font-bold text-[#00E5FF]">
-              AI FACE PHOTO FINDER
+            <span className="rounded-full border border-[#FFD54F]/30 bg-[#FFD54F]/10 px-3 py-1 text-[10px] font-bold tracking-widest text-[#FFD54F]">
+              ROYAL AI PHOTO FINDER
             </span>
-            <h1 className="mt-3 text-2xl font-extrabold text-white">{wedding.title}</h1>
+            <h1 className="font-royal-script text-shimmer-gold mt-3 text-5xl leading-tight">
+              ♥ {wedding.title} ♥
+            </h1>
             <p className="mt-1 text-xs text-slate-400">
-              Ek clear selfie lein — 2 second me sirf aapki HD photos mil jayengi!
+              Ek clear selfie lein — 2 second me sirf aapki saari HD photos mil jayengi!
             </p>
           </div>
 
           <form onSubmit={handleFindMyPhotos} className="mt-6 space-y-4">
             {/* Selfie Oval Scanner */}
-            <div className="glass-card flex flex-col items-center rounded-3xl border border-[#00E5FF]/30 p-5">
+            <div className="glass-card flex flex-col items-center rounded-3xl border border-[#FFD54F]/25 p-5">
               <div className="relative flex h-56 w-48 items-center justify-center overflow-hidden rounded-[999px] border-4 border-[#00E5FF] bg-slate-900 shadow-lg shadow-cyan-500/20">
                 {cameraOpen ? (
                   <video
@@ -392,7 +420,7 @@ export default function GuestPortal() {
                 className="w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-[#00E5FF]"
               />
               <input
-                placeholder="WhatsApp Number (Optional — Photo Link ke liye)"
+                placeholder="WhatsApp Number (Photo ready hone par link ke liye)"
                 value={guestPhone}
                 onChange={(e) => setGuestPhone(e.target.value)}
                 className="w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-[#00E5FF]"
@@ -420,12 +448,17 @@ export default function GuestPortal() {
               )}
             </button>
           </form>
+
+          <div className="mt-8 flex items-center justify-center gap-2 opacity-70">
+            <ShadiSnapLogo size={22} />
+            <span className="text-[11px] font-semibold text-slate-400">Powered by ShadiSnap AI</span>
+          </div>
         </div>
       )}
 
       {/* VIEW 2: PRIVATE MATCHED GUEST GALLERY */}
       {mode === "guest-gallery" && (
-        <div className="px-4 pt-5">
+        <div className="px-4 pt-5 animate-fade-up">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-lg font-extrabold text-white">Hi {guestName},</h2>
@@ -435,21 +468,21 @@ export default function GuestPortal() {
             </div>
             {matchedPhotos.length > 0 && (
               <button
-                disabled={zipLoading}
-                onClick={() => downloadAllZip(matchedPhotos)}
+                disabled={downloadingAll}
+                onClick={() => downloadAllHD(matchedPhotos)}
                 className="flex items-center gap-1.5 rounded-xl bg-slate-800 px-3 py-2 text-xs font-bold text-white"
               >
                 <FolderDown className="h-4 w-4 text-[#00E5FF]" />
-                {zipLoading ? "Zipping..." : "All ZIP"}
+                {downloadingAll ? "Saving HD..." : "Download All HD"}
               </button>
             )}
           </div>
 
           {matchedPhotos.length === 0 ? (
             <div className="glass-card mt-6 rounded-3xl p-8 text-center">
-              <p className="text-sm font-bold text-white">Abhi koi matching photo nahi mili</p>
-              <p className="mt-1 text-xs text-slate-400">
-                Agar photos abhi upload honi baaki hain ya roshni kam thi, toh clear selfie ke sath dubara try karein.
+              <p className="text-sm font-bold text-white">Aapki Selfie Save Ho Gayi Hai! ✓</p>
+              <p className="mt-1.5 text-xs text-slate-400">
+                Jaise hi {studio?.name} wedding photos upload karega, AI aapki saari HD photos automatically match karke WhatsApp par personal link bhej dega.
               </p>
               <button
                 onClick={() => setMode("guest-selfie")}
@@ -478,7 +511,7 @@ export default function GuestPortal() {
                     </div>
                   )}
                   <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-[#00E5FF]">
-                    {p.matchScore}% Match
+                    {p.matchScore || 95}% Match
                   </span>
                   <button
                     onClick={() => downloadSinglePhoto(p)}
@@ -506,13 +539,13 @@ export default function GuestPortal() {
 
       {/* VIEW 3: FAMILY MASTER PIN PAD */}
       {mode === "family-pin" && (
-        <div className="px-6 pt-10 text-center">
+        <div className="px-6 pt-10 text-center animate-fade-up">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FFD54F]/15 text-[#FFD54F]">
             <Lock className="h-7 w-7" />
           </div>
-          <h2 className="mt-4 text-2xl font-extrabold text-white">Family Master PIN</h2>
+          <h2 className="font-royal-serif mt-4 text-2xl font-extrabold text-white">Family Master PIN</h2>
           <p className="mt-1 text-xs text-slate-400">
-            Dulha-Dulhan Full Album Selection, Delete & Edit Requests
+            Dulha-Dulhan Unlimited Album Selection, Delete & Edit Requests
           </p>
 
           <div className="mt-6 flex justify-center gap-3">
@@ -552,12 +585,13 @@ export default function GuestPortal() {
 
       {/* VIEW 4: DULHA-DULHAN OWNER FULL ALBUM CONTROLS */}
       {mode === "family-album" && (
-        <div className="px-4 pt-5">
+        <div className="px-4 pt-5 animate-fade-up">
           <div className="glass-card flex items-center justify-between rounded-2xl border-[#FFD54F]/30 p-3.5">
             <div>
               <p className="text-xs font-bold text-[#FFD54F]">OWNER ACCESS UNLOCKED</p>
               <p className="text-xs text-slate-300">
-                Album Selected: <b className="text-white">{selectedAlbumCount}</b> / {wedding.albumLimit}
+                Album Selected: <b className="text-white">{selectedAlbumCount}</b> /{" "}
+                {wedding.albumLimit > 0 ? wedding.albumLimit : "Unlimited"}
               </p>
             </div>
             <span className="rounded-full bg-rose-500/20 px-3 py-1 text-xs font-bold text-rose-300">
