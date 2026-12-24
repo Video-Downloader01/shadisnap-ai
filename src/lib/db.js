@@ -569,10 +569,7 @@ export async function addLead(lead) {
     await supabase.from("guest_leads").insert(payload);
     return item;
   }
-  const all = await kvGet("guest_leads", []);
-  await kvSet("guest_leads", [item, ...all]);
-  return item;
-}
+
 
 export async function getLeadByToken(token) {
   if (!token) return null;
