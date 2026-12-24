@@ -143,7 +143,7 @@ function mapPhotoRow(r) {
     matchDist: r.match_dist,
     matchScore:
       typeof r.match_dist === "number"
-        ? Math.max(82, Math.min(99, Math.round((1 - r.match_dist / 1.15) * 100)))
+        ? Math.max(65, Math.min(99, Math.round((1 - Math.max(0, r.match_dist - 0.22) / 0.9) * 100)))
         : undefined,
   };
 }
@@ -538,7 +538,7 @@ export async function clearWeddingPhotosOnly(weddingId) {
 }
 
 // Fast Server-Side pgvector Match (Returns ALL matched photos of that guest — NO limit!)
-export async function matchPhotosInCloud(weddingId, selfieDescriptor, threshold = 0.54) {
+export async function matchPhotosInCloud(weddingId, selfieDescriptor, threshold = 0.44) {
   if (!isCloudEnabled) return null;
   const { data, error } = await supabase.rpc("match_wedding_photos", {
     p_wedding_id: weddingId,
@@ -628,7 +628,7 @@ export async function getLeadByToken(token) {
   return all.find((l) => l.token === token) || null;
 }
 
-export async function recomputeAllGuestMatches(weddingId, threshold = 0.56) {
+export async function recomputeAllGuestMatches(weddingId, threshold = 0.44) {
   if (isCloudEnabled) {
     const { data, error } = await supabase.rpc("recompute_all_guest_matches", {
       p_wedding_id: weddingId,

@@ -264,9 +264,9 @@ export default function WeddingControl() {
     const mobile = isMobileDevice();
     const runAI = uploadMode === "upload-and-ai";
     // Turbo mode runs 4 parallel workers on PC / 2 on Mobile; AI mode runs 3 upload workers on PC / 2 on Mobile
-    const concurrency = mobile ? 2 : runAI ? 3 : 4;
-    const maxWidth = mobile ? 1280 : 1600;
-    const quality = mobile ? 0.82 : 0.85;
+    const concurrency = mobile ? (runAI ? 2 : 3) : runAI ? 4 : 6;
+    const maxWidth = runAI ? (mobile ? 1200 : 1440) : 1200;
+    const quality = runAI ? 0.82 : 0.78;
 
     const existingNames = new Set(photos.map((p) => (p.fileName || "").toLowerCase()));
     const queue = [];
@@ -373,7 +373,7 @@ export default function WeddingControl() {
     const wasCancelled = cancelUploadRef.current;
     if (runAI && completed > 0) {
       setUploadState((prev) => ({ ...prev, status: "Auto-Matching saved guest selfies..." }));
-      await recomputeAllGuestMatches(id, 0.56);
+      await recomputeAllGuestMatches(id, 0.44);
     }
 
     const parts = [];
@@ -444,7 +444,7 @@ export default function WeddingControl() {
     }
 
     setUploadState((prev) => ({ ...prev, status: "Auto-Matching saved guest selfies..." }));
-    await recomputeAllGuestMatches(id, 0.56);
+    await recomputeAllGuestMatches(id, 0.44);
 
     setUploadState({
       running: false,
@@ -1323,7 +1323,7 @@ export default function WeddingControl() {
                   <button
                     onClick={async () => {
                       flashCopy("Matching all saved selfies...");
-                      await recomputeAllGuestMatches(wedding.id, 0.56);
+                      await recomputeAllGuestMatches(wedding.id, 0.44);
                       flashCopy("All Guests Matched!");
                       refresh();
                     }}

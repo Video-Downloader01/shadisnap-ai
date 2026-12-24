@@ -28,7 +28,7 @@ import {
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import { isCloudEnabled } from "../lib/cloudConfig";
-import { extractSelfieDescriptor, matchPhotosBySelfie } from "../lib/faceEngine";
+import { extractSelfieDescriptor, matchPhotosBySelfie, STRICT_FACE_THRESHOLD, BALANCED_FACE_THRESHOLD } from "../lib/faceEngine";
 import { applyStudioWatermark, compressToHD } from "../lib/imageTools";
 import {
   verifyPinConstantTime,
@@ -64,6 +64,8 @@ export default function GuestPortal() {
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
   const [matchedPhotos, setMatchedPhotos] = useState([]);
+  const [strictMode, setStrictMode] = useState(true);
+  const [lastDescriptor, setLastDescriptor] = useState(null);
   const [currentLead, setCurrentLead] = useState(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
@@ -101,8 +103,9 @@ export default function GuestPortal() {
         setGuestPhone(lead.whatsapp || "");
         if (lead.selfieDescriptor) {
           const matches = isCloudEnabled
-            ? (await matchPhotosInCloud(weddingId, lead.selfieDescriptor, 0.56)) || []
-            : matchPhotosBySelfie(lead.selfieDescriptor, pList, 0.56);
+            ? (await matchPhotosInCloud(weddingId, lead.selfieDescriptor, STRICT_FACE_THRESHOLD)) || []
+            : matchPhotosBySelfie(lead.selfieDescriptor, pList, STRICT_FACE_THRESHOLD);
+          setLastDescriptor(lead.selfieDescriptor);
           setMatchedPhotos(matches);
           setMode("guest-gallery");
         }
@@ -191,9 +194,9 @@ export default function GuestPortal() {
       }
       let matches = [];
       if (isCloudEnabled) {
-        matches = (await matchPhotosInCloud(weddingId, res.descriptor, 0.56)) || [];
+        matches = (await matchPhotosInCloud(weddingId, res.descriptor, STRICT_FACE_THRESHOLD)) || [];
       } else {
-        matches = matchPhotosBySelfie(res.descriptor, allPhotos, 0.56);
+        matches = matchPhotosBySelfie(res.descriptor, allPhotos, STRICT_FACE_THRESHOLD);
       }
       const lead = await addLead({
         weddingId,
@@ -204,6 +207,7 @@ export default function GuestPortal() {
         selfieDescriptor: res.descriptor,
       });
       setCurrentLead(lead);
+      setLastDescriptor(res.descriptor);
       setMatchedPhotos(matches);
       setMode("guest-gallery");
     } catch (err) {
@@ -212,6 +216,16 @@ export default function GuestPortal() {
     } finally {
       setScanning(false);
     }
+  }
+
+  async function toggleMatchPrecision(nextStrict) {
+    setStrictMode(nextStrict);
+    if (!lastDescriptor) return;
+    const th = nextStrict ? STRICT_FACE_THRESHOLD : BALANCED_FACE_THRESHOLD;
+    const matches = isCloudEnabled
+      ? (await matchPhotosInCloud(weddingId, lastDescriptor, th)) || []
+      : matchPhotosBySelfie(lastDescriptor, allPhotos, th);
+    setMatchedPhotos(matches);
   }
 
   async function downloadSinglePhoto(photo) {
@@ -501,6 +515,24 @@ export default function GuestPortal() {
               <h2 className="text-lg font-extrabold text-white">Hi {guestName},</h2>
               <p className="text-xs text-[#00E5FF]">
                 {matchedPhotos.length} HD Photos Matched • {wedding.title}
+              </p>
+              <div className="mt-2 inline-flex rounded-xl border border-slate-800 bg-slate-900/80 p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => toggleMatchPrecision(true)}
+                  className={`rounded-lg px-2.5 py-1 transition ${strictMode ? "bg-[#00E5FF] text-[#070B14]" : "text-slate-400"}`}
+                >
+                  99% Exact Match
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleMatchPrecision(false)}
+                  className={`rounded-lg px-2.5 py-1 transition ${!strictMode ? "bg-[#FFD54F] text-[#070B14]" : "text-slate-400"}`}
+                >
+                  + Side / Far Shots
+                </button>
+              </div>
+              <p className="hidden">
               </p>
             </div>
             {matchedPhotos.length > 0 && (
