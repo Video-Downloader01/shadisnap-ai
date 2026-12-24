@@ -21,6 +21,11 @@ import {
   Phone,
   Palette,
   ImageDown,
+  Edit3,
+  X,
+  FolderOpen,
+  Link2,
+  Type,
 } from "lucide-react";
 import {
   getStudioById,
@@ -37,6 +42,7 @@ import {
 import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
 import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import {
+  COUPLE_FONTS,
   compressToHD,
   autoEnhancePhoto,
   buildLightroomFilterString,
@@ -63,7 +69,7 @@ const STANDEE_THEMES = [
   },
   {
     id: "royal-gold",
-    label: "Royal Midnight Gold",
+    label: "Midnight Gold",
     cardBg: "bg-gradient-to-b from-[#050A16] via-[#0E1A35] to-[#070B14]",
     border: "border-[#FFD54F]/80",
     studioText: "text-white",
@@ -77,7 +83,7 @@ const STANDEE_THEMES = [
   },
   {
     id: "ivory-floral",
-    label: "Ivory Pearl Floral",
+    label: "Ivory Pearl",
     cardBg: "bg-gradient-to-b from-[#FFFDF7] via-[#FBF3E4] to-[#F5E6CC]",
     border: "border-amber-600",
     studioText: "text-[#450A0A]",
@@ -100,10 +106,16 @@ export default function WeddingControl() {
   const [leads, setLeads] = useState([]);
   const [tab, setTab] = useState("qr");
   const [qrUrl, setQrUrl] = useState("");
+  const [qrLogoMode, setQrLogoMode] = useState("studio-logo");
   const [standeeTheme, setStandeeTheme] = useState("maharaja-maroon");
+  const [coupleFontId, setCoupleFontId] = useState("royal-script");
   const [standeeSubtitle, setStandeeSubtitle] = useState("");
   const [exportingPoster, setExportingPoster] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState("");
+  const [driveUrl, setDriveUrl] = useState("");
+  const [driveStatus, setDriveStatus] = useState("");
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editForm, setEditForm] = useState({});
   const [uploadState, setUploadState] = useState({
     running: false,
     done: 0,
@@ -112,6 +124,7 @@ export default function WeddingControl() {
   });
 
   const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
   const replaceInputRef = useRef(null);
 
   const guestLink = `${window.location.origin}/e/${id}`;
@@ -136,14 +149,47 @@ export default function WeddingControl() {
   }, [id]);
 
   useEffect(() => {
-    generateBrandedQR(guestLink, 600, studio?.logoUrl || "", studio?.initials || "SS")
+    generateBrandedQR(guestLink, 600, {
+      mode: qrLogoMode,
+      logoUrl: studio?.logoUrl || "",
+      studioInitials: studio?.initials || "ST",
+    })
       .then(setQrUrl)
       .catch(console.error);
-  }, [id, guestLink, studio?.logoUrl, studio?.initials]);
+  }, [id, guestLink, qrLogoMode, studio?.logoUrl, studio?.initials]);
 
   function flashCopy(label) {
     setCopiedMsg(label);
     setTimeout(() => setCopiedMsg(""), 2500);
+  }
+
+  function openEditModal() {
+    if (!wedding) return;
+    setEditForm({
+      title: wedding.title || "",
+      date: wedding.date || "",
+      city: wedding.city || "",
+      familyPin: wedding.familyPin || "4582",
+      albumLimit: wedding.albumLimit > 0 ? String(wedding.albumLimit) : "",
+      watermarkEnabled: wedding.watermarkEnabled !== false,
+    });
+    setShowEditModal(true);
+  }
+
+  async function handleSaveEditWedding(e) {
+    e.preventDefault();
+    if (!wedding || !editForm.title.trim()) return;
+    const updated = await updateWedding(wedding.id, {
+      title: editForm.title.trim(),
+      date: editForm.date,
+      city: editForm.city.trim(),
+      familyPin: editForm.familyPin.trim(),
+      albumLimit: Number(editForm.albumLimit) || 0,
+      watermarkEnabled: editForm.watermarkEnabled,
+    });
+    setWedding(updated);
+    setShowEditModal(false);
+    flashCopy("Wedding Updated!");
   }
 
   async function toggleWatermark() {
@@ -152,6 +198,7 @@ export default function WeddingControl() {
       watermarkEnabled: !wedding.watermarkEnabled,
     });
     setWedding(updated);
+    flashCopy(updated.watermarkEnabled ? "Watermark ON" : "Watermark OFF (Clean HD)");
   }
 
   async function handleDownloadPoster() {
@@ -164,35 +211,34 @@ export default function WeddingControl() {
         wedding,
         theme: standeeTheme,
         subtitle: standeeSubtitle,
+        fontId: coupleFontId,
       });
-      flashCopy("HD Royal Standee Poster PNG Downloaded!");
+      flashCopy("HD Royal Standee PNG Downloaded!");
     } catch (err) {
       console.error("Poster export failed", err);
-      flashCopy("Poster export failed — try Print A4");
+      flashCopy("Export failed — use Print A4");
     } finally {
       setExportingPoster(false);
     }
   }
 
-  async function handleBulkUpload(e) {
-    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith("image/"));
-    if (!files.length) return;
+  async function processFilesList(files) {
+    const imageFiles = files.filter((f) => f.type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name));
+    if (!imageFiles.length) return;
 
     setUploadState({
       running: true,
       done: 0,
-      total: files.length,
+      total: imageFiles.length,
       status: "Starting AI Face Engine...",
     });
 
-    await loadFaceModels((msg) =>
-      setUploadState((prev) => ({ ...prev, status: msg }))
-    );
+    await loadFaceModels((msg) => setUploadState((prev) => ({ ...prev, status: msg })));
 
     const existingNames = new Set(photos.map((p) => (p.fileName || "").toLowerCase()));
     let skipped = 0;
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+    for (let i = 0; i < imageFiles.length; i++) {
+      const file = imageFiles[i];
       if (existingNames.has(file.name.toLowerCase())) {
         skipped++;
         continue;
@@ -200,8 +246,8 @@ export default function WeddingControl() {
       setUploadState({
         running: true,
         done: i,
-        total: files.length,
-        status: `AI Scan + Cloud Upload (${i + 1}/${files.length}): ${file.name}`,
+        total: imageFiles.length,
+        status: `AI Scan + Upload (${i + 1}/${imageFiles.length}): ${file.name}`,
       });
       try {
         const { dataUrl, width, height } = await compressToHD(file);
@@ -228,19 +274,74 @@ export default function WeddingControl() {
       }
     }
 
-    setUploadState((prev) => ({ ...prev, status: "Auto-Matching all registered guest selfies..." }));
+    setUploadState((prev) => ({ ...prev, status: "Auto-Matching saved guest selfies..." }));
     await recomputeAllGuestMatches(id, 0.56);
     setUploadState({
       running: false,
-      done: files.length,
-      total: files.length,
+      done: imageFiles.length,
+      total: imageFiles.length,
       status:
         skipped > 0
-          ? `Done! (${skipped} duplicates skipped) & All Registered Guests Matched!`
-          : "All photos HD Uploaded & All Registered Guests Matched!",
+          ? `Done! (${skipped} duplicates skipped) • All Guests Matched`
+          : `All ${imageFiles.length} Photos Uploaded & Matched!`,
     });
-    e.target.value = "";
     refresh();
+  }
+
+  async function handleBulkUpload(e) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    await processFilesList(files);
+  }
+
+  async function handleDriveImport(e) {
+    e.preventDefault();
+    const raw = driveUrl.trim();
+    if (!raw) return;
+    const match = raw.match(/folders\/([a-zA-Z0-9_-]+)/) || raw.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    if (!match) {
+      setDriveStatus("Invalid Google Drive folder link. Paste a Drive folder URL.");
+      return;
+    }
+    const folderId = match[1];
+    const apiKey = import.meta.env.VITE_GOOGLE_DRIVE_API_KEY;
+    if (!apiKey) {
+      setDriveStatus(
+        "Direct Drive API key not connected yet — use 'Select Entire Folder' button above (works with Google Drive for Desktop!) or add VITE_GOOGLE_DRIVE_API_KEY in Vercel."
+      );
+      return;
+    }
+    setDriveStatus("Fetching public images from Google Drive folder...");
+    try {
+      const listRes = await fetch(
+        `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+mimeType+contains+'image/'&fields=files(id,name,mimeType)&pageSize=200&key=${apiKey}`
+      );
+      const json = await listRes.json();
+      const driveFiles = json.files || [];
+      if (!driveFiles.length) {
+        setDriveStatus("No public images found. Make sure folder is set to 'Anyone with the link'.");
+        return;
+      }
+      setDriveStatus(`Downloading ${driveFiles.length} images from Drive...`);
+      const fetchedFiles = [];
+      for (const df of driveFiles) {
+        try {
+          const r = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${df.id}?alt=media&key=${apiKey}`
+          );
+          if (!r.ok) continue;
+          const blob = await r.blob();
+          fetchedFiles.push(new File([blob], df.name, { type: df.mimeType || "image/jpeg" }));
+        } catch {
+          // skip unreadable file
+        }
+      }
+      setDriveStatus("");
+      setDriveUrl("");
+      await processFilesList(fetchedFiles);
+    } catch {
+      setDriveStatus("Could not fetch Drive folder. Check sharing ('Anyone with link').");
+    }
   }
 
   async function handleReplaceEdited(e) {
@@ -248,9 +349,7 @@ export default function WeddingControl() {
     if (!files.length) return;
     let replaced = 0;
     for (const file of files) {
-      const match = photos.find(
-        (p) => p.fileName.toLowerCase() === file.name.toLowerCase()
-      );
+      const match = photos.find((p) => p.fileName.toLowerCase() === file.name.toLowerCase());
       if (match) {
         const { dataUrl } = await compressToHD(file, 1800, 0.92);
         const finalUrl = await uploadImageToCloudinary(dataUrl, file.name, studio, id);
@@ -277,7 +376,7 @@ export default function WeddingControl() {
       editNote: "",
       editedFixed: true,
     });
-    flashCopy(`AI Auto-Fix applied to ${photo.fileName}`);
+    flashCopy(`AI Light Fix applied to ${photo.fileName}`);
     refresh();
   }
 
@@ -302,22 +401,22 @@ export default function WeddingControl() {
   );
   const deletedPhotos = photos.filter((p) => p.deleted || p.privateOnly);
   const activeTheme = STANDEE_THEMES.find((t) => t.id === standeeTheme) || STANDEE_THEMES[0];
+  const activeFont = COUPLE_FONTS.find((f) => f.id === coupleFontId) || COUPLE_FONTS[0];
   const phoneClean = (studio?.whatsapp || "").replace(/\D/g, "");
 
   const tabs = [
     { key: "qr", label: "Royal QR Standee", icon: QrCode },
-    { key: "upload", label: `Bulk Upload (${activePhotos.length})`, icon: Upload },
-    { key: "album", label: `Album Selected (${selectedPhotos.length})`, icon: Heart },
-    { key: "editing", label: `Needs Editing (${editPhotos.length})`, icon: Sparkles },
-    { key: "deleted", label: `Deleted / Private (${deletedPhotos.length})`, icon: Trash2 },
-    { key: "leads", label: `Guest Leads (${leads.length})`, icon: Users },
+    { key: "upload", label: `Upload (${activePhotos.length})`, icon: Upload },
+    { key: "album", label: `Album (${selectedPhotos.length})`, icon: Heart },
+    { key: "editing", label: `Editing (${editPhotos.length})`, icon: Sparkles },
+    { key: "deleted", label: `Cleanup (${deletedPhotos.length})`, icon: Trash2 },
+    { key: "leads", label: `Leads (${leads.length})`, icon: Users },
   ];
 
   return (
     <div className="min-h-screen pb-16">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#070B14]/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#050811]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
             <button
               onClick={() => navigate(studio ? `/s/${studio.id}` : "/studio")}
@@ -326,10 +425,16 @@ export default function WeddingControl() {
               <ArrowLeft className="h-4 w-4" />
             </button>
             <div>
-              <h1 className="text-lg font-extrabold text-white sm:text-xl">
-                <span className="font-royal-script text-3xl text-[#FFD54F]">{wedding.title}</span>{" "}
-                <span className="text-xs font-semibold text-slate-400">— Control Center</span>
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="font-royal-script text-3xl text-[#FFD54F]">{wedding.title}</h1>
+                <button
+                  onClick={openEditModal}
+                  title="Edit Wedding Details"
+                  className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-[#00E5FF] hover:text-[#00E5FF]"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                </button>
+              </div>
               <p className="text-xs text-slate-400">
                 {wedding.date} • {wedding.city} • Family PIN:{" "}
                 <span className="font-mono font-bold text-[#FFD54F]">{wedding.familyPin}</span>
@@ -337,17 +442,17 @@ export default function WeddingControl() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={toggleWatermark}
-              className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
                 wedding.watermarkEnabled
-                  ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+                  ? "border-amber-500/40 bg-amber-500/10 text-[#FFD54F]"
                   : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
               }`}
             >
-              <Shield className="h-4 w-4" />
-              Watermark: {wedding.watermarkEnabled ? "ON (Protected)" : "OFF (Clean HD)"}
+              <Shield className="h-3.5 w-3.5" />
+              Watermark: {wedding.watermarkEnabled ? "ON" : "OFF (Clean HD)"}
             </button>
 
             <a
@@ -357,12 +462,11 @@ export default function WeddingControl() {
               className="flex items-center gap-1.5 rounded-xl bg-[#00E5FF] px-3.5 py-2 text-xs font-bold text-[#070B14] transition hover:bg-cyan-300"
             >
               <ExternalLink className="h-3.5 w-3.5" />
-              Open Guest Page
+              Guest Page
             </a>
           </div>
         </div>
 
-        {/* 6 Horizontal Tabs */}
         <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 pb-3 sm:px-6">
           {tabs.map((t) => {
             const Icon = t.icon;
@@ -385,7 +489,6 @@ export default function WeddingControl() {
         </div>
       </header>
 
-      {/* Toast Notification */}
       {copiedMsg && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-2xl border border-emerald-400/40 bg-slate-900 px-4 py-3 text-sm font-bold text-emerald-300 shadow-2xl">
           <Check className="h-4 w-4" />
@@ -397,16 +500,14 @@ export default function WeddingControl() {
         {/* TAB 1: ROYAL WEDDING QR STANDEE DESIGNER */}
         {tab === "qr" && (
           <div className="grid grid-cols-1 gap-7 lg:grid-cols-12">
-            {/* Left: Live Royal Standee Preview */}
+            {/* Live Royal Standee Preview */}
             <div className="lg:col-span-6 flex justify-center">
               <div
                 id="qr-standee-print"
                 className={`relative w-full max-w-[440px] overflow-hidden rounded-[2rem] border-4 p-6 text-center shadow-2xl ${activeTheme.cardBg} ${activeTheme.border}`}
               >
-                {/* Inner Royal Double Border */}
                 <div className="pointer-events-none absolute inset-2.5 rounded-[1.5rem] border border-[#FFD54F]/40" />
 
-                {/* Top Studio Logo + Studio Name + City + Contact No. */}
                 <div className="relative z-10 flex flex-col items-center">
                   {studio?.logoUrl && (
                     <img
@@ -416,7 +517,7 @@ export default function WeddingControl() {
                     />
                   )}
                   <h3 className={`font-royal-serif text-3xl font-extrabold tracking-tight ${activeTheme.studioText}`}>
-                    {studio?.name || "Your Photo Studio"}
+                    {studio?.name || "Your Studio"}
                   </h3>
                   <span
                     className={`mt-1.5 inline-block rounded-full px-5 py-0.5 text-xs font-extrabold uppercase tracking-wider shadow ${activeTheme.cityPill}`}
@@ -431,7 +532,6 @@ export default function WeddingControl() {
                   )}
                 </div>
 
-                {/* Center Big Scannable QR with Studio Logo */}
                 {qrUrl && (
                   <div className="relative z-10 mx-auto mt-5 inline-block rounded-3xl bg-white p-3.5 shadow-2xl">
                     <div className={`overflow-hidden rounded-2xl border-4 p-1 ${activeTheme.qrRing}`}>
@@ -440,16 +540,14 @@ export default function WeddingControl() {
                   </div>
                 )}
 
-                {/* Royal Calligraphy Couple Name Ribbon */}
                 <div
                   className={`relative z-10 mt-6 rounded-full border-2 px-5 py-2.5 shadow-xl ${activeTheme.ribbon}`}
                 >
-                  <p className="font-royal-script text-4xl leading-tight sm:text-[42px]">
+                  <p className={`${activeFont.cssClass} text-3xl leading-tight sm:text-4xl`}>
                     ♥ {wedding.title} ♥
                   </p>
                 </div>
 
-                {/* Event Subtitle / Date Ribbon */}
                 <div
                   className={`relative z-10 mx-auto mt-2.5 inline-block max-w-full rounded-full border px-5 py-1.5 shadow ${activeTheme.subRibbon}`}
                 >
@@ -458,9 +556,8 @@ export default function WeddingControl() {
                   </p>
                 </div>
 
-                {/* Instructions & Footer */}
                 <p className={`relative z-10 mt-5 text-xs font-extrabold tracking-wider ${activeTheme.ctaText}`}>
-                  SCAN QR • TAKE 1 SELFIE • GET YOUR HD PHOTOS
+                  SCAN QR • 1 SELFIE • GET YOUR HD PHOTOS
                 </p>
                 <p className={`relative z-10 mt-1 text-[10px] font-semibold ${activeTheme.footerText}`}>
                   Powered by ShadiSnap AI
@@ -468,37 +565,85 @@ export default function WeddingControl() {
               </div>
             </div>
 
-            {/* Right: Standee Controls, Themes & Share Links */}
+            {/* Standee Controls */}
             <div className="lg:col-span-6 space-y-5">
-              {/* Theme & Subtitle Customizer */}
-              <div className="glass-card rounded-3xl p-6">
+              <div className="glass-card rounded-3xl p-6 space-y-5">
                 <div className="flex items-center gap-2">
                   <Palette className="h-5 w-5 text-[#FFD54F]" />
-                  <h3 className="text-lg font-bold text-white">Royal Standee Designer</h3>
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  Apna pasandida luxury style chuno, event subtitle daalo aur 1-Click me LED Frame / A4 Print HD Poster download karo!
-                </p>
-
-                <div className="mt-4 grid grid-cols-3 gap-2.5">
-                  {STANDEE_THEMES.map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => setStandeeTheme(t.id)}
-                      className={`rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
-                        standeeTheme === t.id
-                          ? "border-[#FFD54F] bg-[#FFD54F]/15 text-[#FFD54F] shadow-lg"
-                          : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
+                  <h3 className="text-lg font-bold text-white">Royal Standee Studio</h3>
                 </div>
 
-                <div className="mt-4">
-                  <label className="text-xs font-semibold text-slate-300">
-                    Event Subtitle Ribbon (Optional — e.g., Sangeet Night / Malkhera Mahotsav)
+                {/* 1. Theme Selector */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-400">Standee Theme</label>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {STANDEE_THEMES.map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => setStandeeTheme(t.id)}
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                          standeeTheme === t.id
+                            ? "border-[#FFD54F] bg-[#FFD54F]/15 text-[#FFD54F]"
+                            : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 2. QR Center Logo Selector */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-400">QR Center Logo</label>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    {[
+                      { id: "studio-logo", label: "Studio Logo" },
+                      { id: "studio-initials", label: `Studio (${studio?.initials || "ST"})` },
+                      { id: "shadisnap", label: "ShadiSnap (SS)" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        onClick={() => setQrLogoMode(opt.id)}
+                        className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                          qrLogoMode === opt.id
+                            ? "border-[#00E5FF] bg-[#00E5FF]/15 text-[#00E5FF]"
+                            : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 3. Couple Name Font Styles (6 Luxury Fonts) */}
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
+                    <Type className="h-3.5 w-3.5 text-[#FFD54F]" /> Couple Name Style (6 Fonts)
+                  </label>
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {COUPLE_FONTS.map((f) => (
+                      <button
+                        key={f.id}
+                        onClick={() => setCoupleFontId(f.id)}
+                        className={`rounded-xl border px-3 py-2 text-left transition ${
+                          coupleFontId === f.id
+                            ? "border-[#FFD54F] bg-[#FFD54F]/15 text-[#FFD54F]"
+                            : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        <p className={`${f.cssClass} text-lg leading-none`}>Rahul & Anjali</p>
+                        <p className="mt-1 text-[10px] text-slate-400">{f.label}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 4. Event Subtitle */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-400">
+                    Event Subtitle Ribbon (Optional)
                   </label>
                   <input
                     value={standeeSubtitle}
@@ -508,43 +653,42 @@ export default function WeddingControl() {
                   />
                 </div>
 
-                <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {/* Download Actions */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <button
                     disabled={exportingPoster || !qrUrl}
                     onClick={handleDownloadPoster}
                     className="glow-gold flex items-center justify-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-3 text-xs font-extrabold text-[#070B14] transition hover:bg-amber-300 disabled:opacity-60"
                   >
                     <ImageDown className="h-4 w-4" />
-                    {exportingPoster ? "Rendering HD Poster..." : "Download HD Poster PNG (LED / A4)"}
+                    {exportingPoster ? "Rendering HD..." : "Download HD Poster PNG"}
                   </button>
                   <button
                     onClick={() => window.print()}
                     className="flex items-center justify-center gap-2 rounded-xl border border-[#00E5FF]/50 bg-[#00E5FF]/15 px-4 py-3 text-xs font-extrabold text-[#00E5FF] transition hover:bg-[#00E5FF]/25"
                   >
                     <Printer className="h-4 w-4" />
-                    Print / Save A4 PDF
+                    Print A4 Standee
                   </button>
                 </div>
 
                 {qrUrl && (
                   <a
                     href={qrUrl}
-                    download={`${wedding.id}_Branded_QR.png`}
-                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-300 hover:border-slate-500 hover:text-white"
+                    download={`${wedding.id}_QR.png`}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-300 hover:border-slate-500 hover:text-white"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Download Only Square QR PNG (with {studio?.logoUrl ? "Studio Logo" : "SS Logo"})
+                    Download Square QR Only
                   </a>
                 )}
               </div>
 
-              {/* Direct Share Links */}
+              {/* Share Links */}
               <div className="glass-card rounded-3xl p-6 space-y-4">
-                <h3 className="text-base font-bold text-white">Direct Share Links</h3>
+                <h3 className="text-base font-bold text-white">Share Links</h3>
                 <div>
-                  <label className="text-xs font-semibold text-slate-400">
-                    1. Guest Selfie Link (Sabhi Mehmaanon ke liye)
-                  </label>
+                  <label className="text-xs font-semibold text-slate-400">Guest Selfie Link</label>
                   <div className="mt-1.5 flex gap-2">
                     <input
                       readOnly
@@ -565,7 +709,7 @@ export default function WeddingControl() {
 
                 <div>
                   <label className="text-xs font-semibold text-[#FFD54F]">
-                    2. Dulha-Dulhan Family Master Link (PIN: {wedding.familyPin})
+                    Family Master Link (PIN: {wedding.familyPin})
                   </label>
                   <div className="mt-1.5 flex gap-2">
                     <input
@@ -576,7 +720,7 @@ export default function WeddingControl() {
                     <button
                       onClick={() => {
                         navigator.clipboard.writeText(familyLink);
-                        flashCopy("Family PIN Link Copied!");
+                        flashCopy("Family Link Copied!");
                       }}
                       className="rounded-xl bg-[#FFD54F] px-3.5 text-xs font-bold text-[#070B14]"
                     >
@@ -589,23 +733,20 @@ export default function WeddingControl() {
           </div>
         )}
 
-        {/* TAB 2: BULK UPLOAD & AI INDEXING */}
+        {/* TAB 2: BULK UPLOAD + FOLDER + GOOGLE DRIVE LINK */}
         {tab === "upload" && (
           <div className="space-y-6">
-            <div className="glass-card rounded-3xl border-2 border-dashed border-[#00E5FF]/40 p-8 text-center">
+            <div className="glass-card rounded-3xl border-2 border-dashed border-[#00E5FF]/40 p-7 text-center">
               {uploadState.running ? (
                 <div className="py-2">
                   <ShadiSnapLoader label="ShadiSnap AI" sublabel={uploadState.status} />
                 </div>
               ) : (
                 <>
-                  <Upload className="mx-auto h-10 w-10 text-[#00E5FF]" />
+                  <Upload className="mx-auto h-9 w-9 text-[#00E5FF]" />
                   <h2 className="mt-3 text-xl font-bold text-white">
-                    Bulk Upload Wedding Photos (Auto HD Compress + AI Face Scan)
+                    Upload Wedding Photos (Auto HD + AI Face Index)
                   </h2>
-                  <p className="mt-1 text-sm text-slate-400">
-                    Apne PC se 10, 50 ya 500 wedding photos select karein — browser me hi HD compress hokar AI sabhi chehre index kar lega!
-                  </p>
                 </>
               )}
 
@@ -618,6 +759,15 @@ export default function WeddingControl() {
                 className="hidden"
               />
               <input
+                ref={folderInputRef}
+                type="file"
+                multiple
+                webkitdirectory=""
+                directory=""
+                onChange={handleBulkUpload}
+                className="hidden"
+              />
+              <input
                 ref={replaceInputRef}
                 type="file"
                 multiple
@@ -626,23 +776,55 @@ export default function WeddingControl() {
                 className="hidden"
               />
 
-              <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <div className="mt-5 flex flex-wrap justify-center gap-3">
                 <button
                   disabled={uploadState.running}
                   onClick={() => fileInputRef.current?.click()}
-                  className="glow-cyan flex items-center gap-2 rounded-xl bg-[#00E5FF] px-6 py-3 text-sm font-extrabold text-[#070B14] transition hover:bg-cyan-300 disabled:opacity-50"
+                  className="glow-cyan flex items-center gap-2 rounded-xl bg-[#00E5FF] px-5 py-3 text-xs font-extrabold text-[#070B14] transition hover:bg-cyan-300 disabled:opacity-50"
                 >
                   <Upload className="h-4 w-4" />
-                  {uploadState.running ? "AI Scanning..." : "Select Wedding Photos"}
+                  Select Photos
+                </button>
+                <button
+                  disabled={uploadState.running}
+                  onClick={() => folderInputRef.current?.click()}
+                  className="flex items-center gap-2 rounded-xl border border-[#00E5FF]/50 bg-[#00E5FF]/10 px-5 py-3 text-xs font-bold text-[#00E5FF] hover:bg-[#00E5FF]/20 disabled:opacity-50"
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  Select Entire Folder
                 </button>
                 <button
                   onClick={() => replaceInputRef.current?.click()}
-                  className="flex items-center gap-2 rounded-xl border border-[#FFD54F]/50 bg-[#FFD54F]/10 px-5 py-3 text-sm font-bold text-[#FFD54F] hover:bg-[#FFD54F]/20"
+                  className="flex items-center gap-2 rounded-xl border border-[#FFD54F]/50 bg-[#FFD54F]/10 px-5 py-3 text-xs font-bold text-[#FFD54F] hover:bg-[#FFD54F]/20"
                 >
                   <RefreshCw className="h-4 w-4" />
-                  Replace Edited Photos (Same Filename)
+                  Replace Edited Photos
                 </button>
               </div>
+
+              {/* Google Drive Folder Link Importer */}
+              <form
+                onSubmit={handleDriveImport}
+                className="mx-auto mt-6 flex max-w-2xl flex-col gap-2 rounded-2xl border border-slate-800 bg-slate-900/70 p-3 sm:flex-row"
+              >
+                <div className="relative flex-1">
+                  <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+                  <input
+                    value={driveUrl}
+                    onChange={(e) => setDriveUrl(e.target.value)}
+                    placeholder="Paste Public Google Drive Folder Link..."
+                    className="w-full rounded-xl border border-slate-700 bg-slate-950 py-2.5 pl-9 pr-3 text-xs text-white outline-none focus:border-[#00E5FF]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={uploadState.running}
+                  className="rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#00E5FF] hover:text-[#070B14]"
+                >
+                  Import Drive Folder
+                </button>
+              </form>
+              {driveStatus && <p className="mt-2 text-xs text-amber-300">{driveStatus}</p>}
 
               {uploadState.status && !uploadState.running && (
                 <p className="mt-4 text-xs font-bold text-emerald-400">{uploadState.status}</p>
@@ -662,21 +844,13 @@ export default function WeddingControl() {
               )}
             </div>
 
-            {/* Uploaded Photos Grid */}
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
               {activePhotos.map((p) => (
-                <div
-                  key={p.id}
-                  className="glass-card group relative overflow-hidden rounded-2xl"
-                >
-                  <img
-                    src={p.dataUrl}
-                    alt={p.fileName}
-                    className="aspect-[4/5] w-full object-cover"
-                  />
+                <div key={p.id} className="glass-card group relative overflow-hidden rounded-2xl">
+                  <img src={p.dataUrl} alt={p.fileName} className="aspect-[4/5] w-full object-cover" />
                   <div className="absolute left-2 top-2 flex flex-wrap gap-1">
                     <span className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-[#00E5FF] backdrop-blur-md">
-                      {p.faceCount || 0} Faces AI
+                      {p.faceCount || 0} Faces
                     </span>
                     {p.albumSelected && (
                       <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold text-white">
@@ -693,18 +867,15 @@ export default function WeddingControl() {
           </div>
         )}
 
-        {/* TAB 3: ALBUM PRINT SELECTED + LIGHTROOM & .BAT EXPORT */}
+        {/* TAB 3: ALBUM PRINT SELECTED */}
         {tab === "album" && (
           <div className="space-y-6">
             <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
               <div>
                 <h2 className="text-lg font-bold text-white">
-                  ❤️ Dulha-Dulhan Album Print Selection ({selectedPhotos.length} /{" "}
+                  Album Selection ({selectedPhotos.length} /{" "}
                   {wedding.albumLimit > 0 ? wedding.albumLimit : "Unlimited"})
                 </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  1-Click me Lightroom me filter karein ya .BAT file download karke apne PC ke RAW folder me double-click karein!
-                </p>
               </div>
               <div className="flex flex-wrap gap-3">
                 <button
@@ -722,7 +893,7 @@ export default function WeddingControl() {
                   disabled={!selectedPhotos.length && !editPhotos.length}
                   onClick={() => {
                     downloadWindowsSortBat(wedding.title, selectedPhotos, editPhotos);
-                    flashCopy("Windows .BAT Auto-Sorter Downloaded!");
+                    flashCopy("Windows .BAT Sorter Downloaded!");
                   }}
                   className="glow-gold flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14] hover:bg-amber-300 disabled:opacity-40"
                 >
@@ -734,7 +905,7 @@ export default function WeddingControl() {
 
             {selectedPhotos.length === 0 ? (
               <div className="glass-card rounded-3xl p-12 text-center text-sm text-slate-400">
-                Abhi tak Dulha-Dulhan ne koi photo ❤️ select nahi ki hai. Family PIN Link open karke test karein!
+                No album photos selected yet.
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
@@ -743,18 +914,6 @@ export default function WeddingControl() {
                     <img src={p.dataUrl} alt={p.fileName} className="aspect-[4/5] w-full object-cover" />
                     <div className="p-3">
                       <p className="truncate text-xs font-bold text-white">{p.fileName}</p>
-                      {p.editTags?.length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          {p.editTags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#FFD54F]"
-                            >
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </div>
                 ))}
@@ -763,18 +922,11 @@ export default function WeddingControl() {
           </div>
         )}
 
-        {/* TAB 4: NEEDS EDITING (DARK/LIGHT FIX + CLIENT NOTES) */}
+        {/* TAB 4: NEEDS EDITING */}
         {tab === "editing" && (
           <div className="space-y-5">
             <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-3xl p-6">
-              <div>
-                <h2 className="text-lg font-bold text-white">
-                  🎨 Client Edit Requests ({editPhotos.length})
-                </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  Yahan dark/bright photos par 1-Click AI Quick Light Fix karein ya Photoshop me edit karke Replace karein.
-                </p>
-              </div>
+              <h2 className="text-lg font-bold text-white">Edit Requests ({editPhotos.length})</h2>
               <button
                 onClick={() => replaceInputRef.current?.click()}
                 className="flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14]"
@@ -786,7 +938,7 @@ export default function WeddingControl() {
 
             {editPhotos.length === 0 ? (
               <div className="glass-card rounded-3xl p-12 text-center text-sm text-slate-400">
-                Koi edit request pending nahi hai!
+                No pending edit requests.
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -807,7 +959,7 @@ export default function WeddingControl() {
                       </div>
                       {p.editNote && (
                         <p className="mt-2 rounded-xl bg-slate-900 p-2.5 text-xs text-slate-300">
-                          Note: "{p.editNote}"
+                          "{p.editNote}"
                         </p>
                       )}
                       <div className="mt-3 flex gap-2">
@@ -833,41 +985,31 @@ export default function WeddingControl() {
           </div>
         )}
 
-        {/* TAB 5: DELETED & PRIVATE PHOTOS */}
+        {/* TAB 5: CLEANUP */}
         {tab === "deleted" && (
           <div className="space-y-5">
             <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
-              <div>
-                <h2 className="text-lg font-bold text-white">
-                  🗑️ Client Deleted / Storage Cleanup ({deletedPhotos.length})
-                </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  Deleted photos mehmaanon se hide hain. Shaadi complete hone ke 30 din baad neeche wale button se saari photos clear karke storage bacha sakte ho (Leads safe rahenge!).
-                </p>
-              </div>
+              <h2 className="text-lg font-bold text-white">
+                Deleted & Private ({deletedPhotos.length})
+              </h2>
               {photos.length > 0 && (
                 <button
                   onClick={async () => {
-                    if (
-                      !window.confirm(
-                        "Is shaadi ki SAARI photos cloud database se clear karni hain? (Guest WhatsApp Leads safe rahenge)"
-                      )
-                    )
-                      return;
+                    if (!window.confirm("Clear ALL photos from cloud storage? (Leads stay safe)")) return;
                     await clearWeddingPhotosOnly(wedding.id);
-                    flashCopy("All Wedding Photos Cleared! Leads Safe.");
+                    flashCopy("Photos Cleared! Leads Safe.");
                     refresh();
                   }}
                   className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
                 >
                   <Trash2 className="h-4 w-4" />
-                  Clear All Wedding Photos (Keep Leads)
+                  Clear All Photos (Keep Leads)
                 </button>
               )}
             </div>
             {deletedPhotos.length === 0 ? (
               <div className="glass-card rounded-3xl p-12 text-center text-sm text-slate-400">
-                Koi deleted ya private photo nahi hai.
+                No deleted or private photos.
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
@@ -880,9 +1022,6 @@ export default function WeddingControl() {
                     />
                     <div className="p-3">
                       <p className="truncate text-xs font-bold text-white">{p.fileName}</p>
-                      <span className="mt-1 inline-block text-[10px] font-bold text-rose-400">
-                        {p.deleted ? "CLIENT DELETED" : "PRIVATE (FAMILY ONLY)"}
-                      </span>
                       <div className="mt-2.5 flex gap-2">
                         <button
                           onClick={async () => {
@@ -896,7 +1035,7 @@ export default function WeddingControl() {
                         <button
                           onClick={async () => {
                             await hardDeletePhoto(p.id);
-                            flashCopy("Permanently Wiped!");
+                            flashCopy("Wiped!");
                             refresh();
                           }}
                           className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-rose-600 py-1.5 text-[11px] font-bold text-white"
@@ -912,31 +1051,24 @@ export default function WeddingControl() {
           </div>
         )}
 
-        {/* TAB 6: GUEST LEADS & 1-CLICK WHATSAPP NOTIFY (ZERO API COST!) */}
+        {/* TAB 6: GUEST LEADS */}
         {tab === "leads" && (
           <div className="glass-card overflow-hidden rounded-3xl">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-6">
-              <div>
-                <h2 className="text-lg font-bold text-white">
-                  👥 Guest Leads & 1-Click WhatsApp Delivery ({leads.length})
-                </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  Bina WhatsApp API ke — har guest ke naam ke aage green button dabate hi ready message ke sath WhatsApp khul jayega!
-                </p>
-              </div>
+              <h2 className="text-lg font-bold text-white">Guest Leads ({leads.length})</h2>
               {leads.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={async () => {
                       flashCopy("Matching all saved selfies...");
                       await recomputeAllGuestMatches(wedding.id, 0.56);
-                      flashCopy("All Registered Guests Matched!");
+                      flashCopy("All Guests Matched!");
                       refresh();
                     }}
                     className="flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#070B14] hover:bg-amber-300"
                   >
                     <Sparkles className="h-4 w-4" />
-                    Auto-Match All Selfies
+                    Auto-Match All
                   </button>
                   <button
                     onClick={() => {
@@ -954,29 +1086,27 @@ export default function WeddingControl() {
                       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
                       const a = document.createElement("a");
                       a.href = URL.createObjectURL(blob);
-                      a.download = `${wedding.id}_guest_leads.csv`;
+                      a.download = `${wedding.id}_leads.csv`;
                       a.click();
-                      flashCopy("Leads CSV Downloaded!");
+                      flashCopy("CSV Exported!");
                     }}
                     className="flex items-center gap-2 rounded-xl border border-[#00E5FF]/40 bg-[#00E5FF]/10 px-4 py-2 text-xs font-bold text-[#00E5FF] hover:bg-[#00E5FF]/20"
                   >
                     <Download className="h-4 w-4" />
-                    Export Excel / CSV
+                    Export CSV
                   </button>
                 </div>
               )}
             </div>
             {leads.length === 0 ? (
-              <div className="p-12 text-center text-sm text-slate-400">
-                Abhi tak kisi guest ne selfie scan nahi ki hai. "Open Guest Page" click karke test karein!
-              </div>
+              <div className="p-12 text-center text-sm text-slate-400">No guest selfies yet.</div>
             ) : (
               <div className="divide-y divide-slate-800">
                 {leads.map((lead) => {
                   const waNum = (lead.whatsapp || "").replace(/\D/g, "");
                   const personalLink = lead.token ? `${guestLink}?guest=${lead.token}` : guestLink;
                   const waText = encodeURIComponent(
-                    `Namaste ${lead.name} ji! ${wedding.title} ki aapki ${lead.matchedCount} HD photos ready hain. Is private link par click karein aur seedha download karein: ${personalLink} — ${studio?.name}`
+                    `Namaste ${lead.name} ji! ${wedding.title} ki aapki ${lead.matchedCount} HD photos ready hain: ${personalLink} — ${studio?.name}`
                   );
                   return (
                     <div
@@ -988,12 +1118,12 @@ export default function WeddingControl() {
                           <p className="text-sm font-bold text-white">{lead.name}</p>
                           {lead.enquiredBooking && (
                             <span className="rounded-full bg-[#FFD54F]/20 px-2.5 py-0.5 text-[10px] font-bold text-[#FFD54F]">
-                              BOOKING ENQUIRY ★
+                              BOOKING ★
                             </span>
                           )}
                         </div>
                         <p className="mt-0.5 text-xs text-slate-400">
-                          {lead.whatsapp || "No WhatsApp"} • Matched:{" "}
+                          {lead.whatsapp || "No WhatsApp"} •{" "}
                           <strong className="text-[#00E5FF]">{lead.matchedCount} photos</strong>
                         </p>
                       </div>
@@ -1005,7 +1135,7 @@ export default function WeddingControl() {
                           className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-[#070B14] hover:bg-emerald-400"
                         >
                           <MessageCircle className="h-3.5 w-3.5" />
-                          Send Photos on WhatsApp
+                          Send WhatsApp
                         </a>
                       )}
                     </div>
@@ -1016,6 +1146,80 @@ export default function WeddingControl() {
           </div>
         )}
       </main>
+
+      {/* Edit Wedding Modal */}
+      {showEditModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card w-full max-w-md rounded-3xl border border-slate-700 p-6">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-white">Edit Wedding Details</h3>
+              <button
+                onClick={() => setShowEditModal(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditWedding} className="mt-5 space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-300">Couple Name *</label>
+                <input
+                  required
+                  value={editForm.title || ""}
+                  onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-300">Event Date</label>
+                  <input
+                    type="date"
+                    value={editForm.date || ""}
+                    onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-300">City</label>
+                  <input
+                    value={editForm.city || ""}
+                    onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-300">Family PIN</label>
+                  <input
+                    maxLength={6}
+                    value={editForm.familyPin || ""}
+                    onChange={(e) => setEditForm({ ...editForm, familyPin: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 font-mono text-sm text-[#FFD54F] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-slate-300">Album Limit (Optional)</label>
+                  <input
+                    type="number"
+                    placeholder="Unlimited"
+                    value={editForm.albumLimit || ""}
+                    onChange={(e) => setEditForm({ ...editForm, albumLimit: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-[#FFD54F] py-3 text-sm font-extrabold text-[#070B14] transition hover:bg-amber-300"
+              >
+                Save Changes
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

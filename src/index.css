@@ -4,43 +4,73 @@
 
 @layer base {
   body {
-    background-color: #070B14;
+    background-color: #050811;
     background-image:
-      radial-gradient(circle at 12% 8%, rgba(0, 229, 255, 0.11), transparent 36%),
-      radial-gradient(circle at 88% 85%, rgba(255, 213, 79, 0.11), transparent 40%),
-      radial-gradient(circle at 50% 45%, rgba(59, 130, 246, 0.06), transparent 55%);
+      radial-gradient(circle at 15% 10%, rgba(0, 229, 255, 0.12), transparent 36%),
+      radial-gradient(circle at 85% 85%, rgba(255, 213, 79, 0.12), transparent 40%),
+      radial-gradient(circle at 50% 45%, rgba(99, 102, 241, 0.08), transparent 55%);
     background-attachment: fixed;
     font-family: "Inter", system-ui, -apple-system, sans-serif;
   }
 }
 
-.font-royal-script {
-  font-family: "Great Vibes", cursive;
+/* 6 Royal Couple Calligraphy Font Classes */
+.font-royal-script { font-family: "Great Vibes", cursive; }
+.font-royal-brush { font-family: "Alex Brush", cursive; }
+.font-royal-dancing { font-family: "Dancing Script", cursive; }
+.font-royal-crown { font-family: "Cinzel Decorative", serif; }
+.font-royal-serif { font-family: "Playfair Display", Georgia, serif; }
+.font-royal-signature { font-family: "Sacramento", cursive; }
+
+/* 3D Perspective Stage */
+.stage-3d {
+  perspective: 1400px;
 }
 
-.font-royal-serif {
-  font-family: "Playfair Display", Georgia, serif;
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.depth-20 { transform: translateZ(20px); }
+.depth-40 { transform: translateZ(40px); }
+.depth-65 { transform: translateZ(65px); }
+
+/* Animated 3D Perspective Floor Grid */
+.cyber-grid-3d {
+  background-image:
+    linear-gradient(to right, rgba(0, 229, 255, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 213, 79, 0.1) 1px, transparent 1px);
+  background-size: 64px 64px;
+  transform: perspective(700px) rotateX(68deg);
+  transform-origin: center top;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), transparent 82%);
+  animation: gridScroll 16s linear infinite;
+}
+
+@keyframes gridScroll {
+  from { background-position: 0 0; }
+  to { background-position: 0 64px; }
 }
 
 .glass-card {
-  background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(10, 16, 30, 0.84));
-  backdrop-filter: blur(18px);
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.86), rgba(8, 13, 26, 0.82));
+  backdrop-filter: blur(20px);
   border: 1px solid rgba(148, 163, 184, 0.16);
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-              border-color 0.28s ease,
-              box-shadow 0.28s ease;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.25s ease,
+              box-shadow 0.25s ease;
 }
 
 .glass-card:hover {
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48);
 }
 
 .glow-cyan {
-  box-shadow: 0 0 26px rgba(0, 229, 255, 0.28);
+  box-shadow: 0 0 28px rgba(0, 229, 255, 0.32);
 }
 
 .glow-gold {
-  box-shadow: 0 0 26px rgba(255, 213, 79, 0.30);
+  box-shadow: 0 0 28px rgba(255, 213, 79, 0.34);
 }
 
 @keyframes orbitCW {
@@ -55,17 +85,17 @@
 
 @keyframes pulseSoft {
   0%, 100% { transform: scale(1); filter: brightness(1); }
-  50% { transform: scale(1.06); filter: brightness(1.14); }
+  50% { transform: scale(1.06); filter: brightness(1.16); }
 }
 
 @keyframes fadeUp {
-  from { opacity: 0; transform: translateY(16px); }
+  from { opacity: 0; transform: translateY(18px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes floatSlow {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-10px); }
+@keyframes float3D {
+  0%, 100% { transform: translateY(0px) rotateZ(0deg); }
+  50% { transform: translateY(-14px) rotateZ(0.8deg); }
 }
 
 @keyframes shimmerGold {
@@ -73,32 +103,18 @@
   100% { background-position: 200% center; }
 }
 
-.animate-orbit-cw {
-  animation: orbitCW 3.2s linear infinite;
-}
-
-.animate-orbit-ccw {
-  animation: orbitCCW 4.6s linear infinite;
-}
-
-.animate-pulse-soft {
-  animation: pulseSoft 2.2s ease-in-out infinite;
-}
-
-.animate-fade-up {
-  animation: fadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-float-slow {
-  animation: floatSlow 5.5s ease-in-out infinite;
-}
+.animate-orbit-cw { animation: orbitCW 3.2s linear infinite; }
+.animate-orbit-ccw { animation: orbitCCW 4.6s linear infinite; }
+.animate-pulse-soft { animation: pulseSoft 2.4s ease-in-out infinite; }
+.animate-fade-up { animation: fadeUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-float-slow { animation: float3D 6s ease-in-out infinite; }
 
 .text-shimmer-gold {
-  background: linear-gradient(90deg, #FFD54F 0%, #FFF8DC 40%, #00E5FF 65%, #FFD54F 100%);
-  background-size: 200% auto;
+  background: linear-gradient(90deg, #FFD54F 0%, #FFF9DB 35%, #00E5FF 65%, #FFD54F 100%);
+  background-size: 220% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: shimmerGold 5s linear infinite;
+  animation: shimmerGold 4.8s linear infinite;
 }
 
 @media print {
@@ -106,12 +122,8 @@
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
-  body * {
-    visibility: hidden;
-  }
-  #qr-standee-print, #qr-standee-print * {
-    visibility: visible;
-  }
+  body * { visibility: hidden; }
+  #qr-standee-print, #qr-standee-print * { visibility: visible; }
   #qr-standee-print {
     position: fixed;
     left: 50%;

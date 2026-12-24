@@ -10,6 +10,7 @@ import {
   Settings,
   ArrowRight,
   Trash2,
+  Edit3,
   X,
   CheckCircle2,
   Image as ImageIcon,
@@ -26,12 +27,14 @@ import {
   saveStudio,
   getWeddings,
   createWedding,
+  updateWedding,
   deleteWedding,
   getAllPhotosCount,
   getLeads,
 } from "../lib/db";
 import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import { compressToHD } from "../lib/imageTools";
+import Luxury3DBackground from "../components/Luxury3DBackground";
 
 export default function StudioHome() {
   const { studioId } = useParams();
@@ -49,11 +52,12 @@ export default function StudioHome() {
   const [weddings, setWeddings] = useState([]);
   const [photoCount, setPhotoCount] = useState(0);
   const [leads, setLeads] = useState([]);
-  const [showNewModal, setShowNewModal] = useState(false);
+  const [showWeddingModal, setShowWeddingModal] = useState(false);
+  const [editingWeddingId, setEditingWeddingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
 
-  const [newForm, setNewForm] = useState({
+  const [weddingForm, setWeddingForm] = useState({
     title: "",
     date: new Date().toISOString().slice(0, 10),
     city: "Hisar",
@@ -90,7 +94,6 @@ export default function StudioHome() {
     setWeddings(wList);
     setPhotoCount(pCount);
     setLeads(allLeads);
-    setNewForm((prev) => ({ ...prev, city: st.city?.split(",")[0] || "Hisar" }));
   }
 
   useEffect(() => {
@@ -104,7 +107,7 @@ export default function StudioHome() {
       setUnlocked(true);
       setPinError("");
     } else {
-      setPinError("Galat Studio Passcode! Sahi 4-digit PIN daalein.");
+      setPinError("Invalid Studio Passcode.");
     }
   }
 
@@ -112,6 +115,54 @@ export default function StudioHome() {
     if (studio) sessionStorage.removeItem(`shadisnap_studio_${studio.id}`);
     setUnlocked(false);
     setPinInput("");
+  }
+
+  function openNewWeddingModal() {
+    setEditingWeddingId(null);
+    setWeddingForm({
+      title: "",
+      date: new Date().toISOString().slice(0, 10),
+      city: studio?.city?.split(",")[0] || "Hisar",
+      familyPin: String(Math.floor(1000 + Math.random() * 9000)),
+      albumLimit: "",
+      watermarkEnabled: true,
+    });
+    setShowWeddingModal(true);
+  }
+
+  function openEditWeddingModal(e, w) {
+    e.stopPropagation();
+    setEditingWeddingId(w.id);
+    setWeddingForm({
+      title: w.title || "",
+      date: w.date || new Date().toISOString().slice(0, 10),
+      city: w.city || "",
+      familyPin: w.familyPin || "4582",
+      albumLimit: w.albumLimit > 0 ? String(w.albumLimit) : "",
+      watermarkEnabled: w.watermarkEnabled !== false,
+    });
+    setShowWeddingModal(true);
+  }
+
+  async function handleSaveWedding(e) {
+    e.preventDefault();
+    if (!weddingForm.title.trim() || !studio) return;
+    if (editingWeddingId) {
+      await updateWedding(editingWeddingId, {
+        title: weddingForm.title.trim(),
+        date: weddingForm.date,
+        city: weddingForm.city.trim(),
+        familyPin: weddingForm.familyPin.trim(),
+        albumLimit: Number(weddingForm.albumLimit) || 0,
+        watermarkEnabled: weddingForm.watermarkEnabled,
+      });
+      setShowWeddingModal(false);
+      refresh();
+    } else {
+      const created = await createWedding(weddingForm, studio.id);
+      setShowWeddingModal(false);
+      navigate(`/s/${studio.id}/wedding/${created.id}`);
+    }
   }
 
   async function handleLogoUpload(e) {
@@ -135,22 +186,6 @@ export default function StudioHome() {
     }
   }
 
-  async function handleCreateWedding(e) {
-    e.preventDefault();
-    if (!newForm.title.trim() || !studio) return;
-    const created = await createWedding(newForm, studio.id);
-    setShowNewModal(false);
-    setNewForm({
-      title: "",
-      date: new Date().toISOString().slice(0, 10),
-      city: studio?.city?.split(",")[0] || "Hisar",
-      familyPin: String(Math.floor(1000 + Math.random() * 9000)),
-      albumLimit: "",
-      watermarkEnabled: true,
-    });
-    navigate(`/s/${studio.id}/wedding/${created.id}`);
-  }
-
   async function handleSaveStudio(e) {
     e.preventDefault();
     await saveStudio(studioForm);
@@ -160,7 +195,7 @@ export default function StudioHome() {
 
   async function handleDeleteWedding(e, id, title) {
     e.stopPropagation();
-    if (!window.confirm(`"${title}" aur iski saari photos delete karni hain?`)) return;
+    if (!window.confirm(`Delete "${title}" and all its photos?`)) return;
     await deleteWedding(id);
     refresh();
   }
@@ -168,28 +203,20 @@ export default function StudioHome() {
   if (notFound) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center px-4 text-center">
-        <h2 className="text-xl font-bold text-white">Studio Link Not Found</h2>
-        <p className="mt-2 text-sm text-slate-400">
-          Ye studio link galat hai ya delete kar diya gaya hai.
-        </p>
+        <h2 className="text-xl font-bold text-white">Studio Not Found</h2>
       </div>
     );
   }
 
   if (!studio) return null;
 
-  // Suspended / Paused Account Gate
   if (studio.active === false) {
-    const waSupport = (adminCfg?.supportWhatsapp || "919876543210").replace(/\D/g, "");
+    const waSupport = (adminCfg?.supportWhatsapp || "919797711207").replace(/\D/g, "");
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
         <div className="glass-card w-full max-w-md rounded-3xl border border-rose-500/40 p-7 text-center">
           <PauseCircle className="mx-auto h-12 w-12 text-rose-400" />
           <h2 className="mt-4 text-xl font-extrabold text-white">{studio.name} — Plan Paused</h2>
-          <p className="mt-2 text-xs text-slate-400">
-            Aapka ShadiSnap AI subscription temporarily pause kiya gaya hai. Renew karne ke liye{" "}
-            {adminCfg?.brandName || "NexaFlow Studio"} se contact karein.
-          </p>
           <a
             href={`https://wa.me/${waSupport}?text=${encodeURIComponent(
               `Hello! Mujhe ${studio.name} ka ShadiSnap AI account renew karwana hai.`
@@ -198,19 +225,18 @@ export default function StudioHome() {
             rel="noreferrer"
             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-xs font-extrabold text-[#070B14]"
           >
-            <MessageCircle className="h-4 w-4" /> Contact Support on WhatsApp
+            <MessageCircle className="h-4 w-4" /> Renew on WhatsApp
           </a>
         </div>
       </div>
     );
   }
 
-  // Studio Passcode Login Gate
   if (!unlocked) {
     return (
       <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4">
-        <div className="pointer-events-none absolute -top-24 left-1/3 h-72 w-72 rounded-full bg-[#FFD54F]/15 blur-3xl animate-float-slow" />
-        <div className="glass-card animate-fade-up relative z-10 w-full max-w-sm rounded-3xl border border-[#FFD54F]/30 p-7 text-center">
+        <Luxury3DBackground />
+        <div className="glass-card animate-fade-up relative z-10 w-full max-w-sm rounded-3xl border border-[#FFD54F]/35 p-7 text-center">
           {studio.logoUrl ? (
             <img
               src={studio.logoUrl}
@@ -223,16 +249,14 @@ export default function StudioHome() {
             </div>
           )}
           <h1 className="font-royal-serif mt-4 text-2xl font-extrabold text-white">{studio.name}</h1>
-          <p className="mt-1 text-xs text-slate-400">
-            {studio.city} • Powered by ShadiSnap AI
-          </p>
+          <p className="mt-1 text-xs text-slate-400">{studio.city}</p>
 
           <form onSubmit={handleUnlock} className="mt-6 space-y-3">
             <input
               type="password"
               inputMode="numeric"
               maxLength={6}
-              placeholder="Enter Studio Passcode"
+              placeholder="Studio Passcode"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value)}
               className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-center font-mono text-lg tracking-widest text-[#FFD54F] outline-none focus:border-[#FFD54F]"
@@ -243,7 +267,7 @@ export default function StudioHome() {
               className="glow-gold flex w-full items-center justify-center gap-2 rounded-xl bg-[#FFD54F] py-3 text-sm font-extrabold text-[#070B14] transition hover:bg-amber-300"
             >
               <KeyRound className="h-4 w-4" />
-              Open Studio Dashboard
+              Unlock Dashboard
             </button>
           </form>
         </div>
@@ -255,32 +279,26 @@ export default function StudioHome() {
 
   return (
     <div className="min-h-screen pb-16">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-amber-500/15 bg-[#070B14]/90 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-amber-500/15 bg-[#050811]/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
             {studio.logoUrl ? (
               <img
                 src={studio.logoUrl}
                 alt={studio.name}
-                className="h-12 w-12 rounded-xl border border-[#FFD54F]/50 bg-slate-900 object-cover shadow-lg shadow-amber-500/15"
+                className="h-12 w-12 rounded-xl border border-[#FFD54F]/50 bg-slate-900 object-cover"
               />
             ) : (
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFD54F] to-amber-500 font-extrabold text-[#070B14] shadow-lg shadow-amber-500/20">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#FFD54F] to-amber-500 font-extrabold text-[#070B14]">
                 <Camera className="h-6 w-6" />
               </div>
             )}
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-royal-serif text-lg font-extrabold tracking-tight text-white sm:text-xl">
-                  {studio.name}
-                </h1>
-                <span className="hidden rounded-full border border-[#FFD54F]/30 bg-[#FFD54F]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFD54F] sm:inline-block">
-                  ShadiSnap AI
-                </span>
-              </div>
+              <h1 className="font-royal-serif text-lg font-extrabold text-white sm:text-xl">
+                {studio.name}
+              </h1>
               <p className="text-xs text-slate-400">
-                {studio.city} • {studio.plan || "Active Plan"}
+                {studio.city} • {studio.plan || "Active"}
               </p>
             </div>
           </div>
@@ -288,10 +306,10 @@ export default function StudioHome() {
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               onClick={() => setShowSettings(true)}
-              className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-2.5 text-sm font-medium text-slate-200 transition hover:border-[#FFD54F]/50 hover:bg-slate-800"
+              className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-2.5 text-xs font-bold text-slate-200 transition hover:border-[#FFD54F]/50"
             >
               <Settings className="h-4 w-4 text-[#FFD54F]" />
-              <span className="hidden sm:inline">Studio Profile & Logo</span>
+              <span className="hidden sm:inline">Studio Logo & Profile</span>
             </button>
             <button
               onClick={handleLock}
@@ -301,8 +319,8 @@ export default function StudioHome() {
               <Lock className="h-4 w-4" />
             </button>
             <button
-              onClick={() => setShowNewModal(true)}
-              className="glow-gold flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-sm font-bold text-[#070B14] transition hover:bg-amber-300"
+              onClick={openNewWeddingModal}
+              className="glow-gold flex items-center gap-1.5 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14] transition hover:bg-amber-300 sm:text-sm"
             >
               <Plus className="h-4 w-4 stroke-[3]" />
               <span>New Wedding</span>
@@ -312,42 +330,15 @@ export default function StudioHome() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 animate-fade-up">
-        {/* KPI Row */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <KpiCard
-            icon={<Calendar className="h-5 w-5 text-[#00E5FF]" />}
-            label="Active Weddings"
-            value={weddings.length}
-            sub="Dedicated QR & Control Pages"
-          />
-          <KpiCard
-            icon={<ImageIcon className="h-5 w-5 text-blue-400" />}
-            label="Photos Indexed"
-            value={photoCount}
-            sub="Browser WebGL AI Ready"
-          />
-          <KpiCard
-            icon={<Users className="h-5 w-5 text-emerald-400" />}
-            label="Guest Leads"
-            value={leads.length}
-            sub="Selfie Scans Captured"
-          />
-          <KpiCard
-            icon={<Sparkles className="h-5 w-5 text-[#FFD54F]" />}
-            label="Booking Enquiries"
-            value={bookingCount}
-            sub="Direct Studio WhatsApp"
-          />
+          <KpiCard icon={<Calendar className="h-5 w-5 text-[#00E5FF]" />} label="Weddings" value={weddings.length} />
+          <KpiCard icon={<ImageIcon className="h-5 w-5 text-blue-400" />} label="Photos Indexed" value={photoCount} />
+          <KpiCard icon={<Users className="h-5 w-5 text-emerald-400" />} label="Guest Leads" value={leads.length} />
+          <KpiCard icon={<Sparkles className="h-5 w-5 text-[#FFD54F]" />} label="Booking Leads" value={bookingCount} />
         </div>
 
-        {/* Weddings Grid */}
         <div className="mt-10 flex items-center justify-between">
-          <div>
-            <h2 className="font-royal-serif text-2xl font-bold text-white">Your Wedding Events</h2>
-            <p className="mt-0.5 text-sm text-slate-400">
-              Kisi bhi wedding par click karke uska Royal QR Standee, AI Upload, Album Selection aur Leads manage karein.
-            </p>
-          </div>
+          <h2 className="font-royal-serif text-2xl font-bold text-white">Wedding Events</h2>
         </div>
 
         <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
@@ -357,27 +348,35 @@ export default function StudioHome() {
               onClick={() => navigate(`/s/${studio.id}/wedding/${w.id}`)}
               className="glass-card group cursor-pointer rounded-2xl p-5 transition hover:-translate-y-1.5 hover:border-[#FFD54F]/50"
             >
-              <div className="flex items-start justify-between">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FFD54F]/30 bg-[#FFD54F]/10 px-2.5 py-1 text-[11px] font-semibold text-[#FFD54F]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#FFD54F]" />
-                    LIVE EVENT
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FFD54F]/30 bg-[#FFD54F]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#FFD54F]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#FFD54F]" /> LIVE
                   </span>
                   <h3 className="font-royal-script mt-3 text-3xl text-white group-hover:text-[#FFD54F]">
                     {w.title}
                   </h3>
                   <p className="mt-1 text-xs text-slate-400">
-                    {w.date} • {w.city} • Family PIN:{" "}
-                    <span className="font-mono font-semibold text-[#FFD54F]">{w.familyPin}</span>
+                    {w.date} • {w.city} • PIN:{" "}
+                    <span className="font-mono font-bold text-[#FFD54F]">{w.familyPin}</span>
                   </p>
                 </div>
-                <button
-                  onClick={(e) => handleDeleteWedding(e, w.id, w.title)}
-                  title="Delete Wedding"
-                  className="rounded-lg p-2 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-400"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={(e) => openEditWeddingModal(e, w)}
+                    title="Edit Wedding"
+                    className="rounded-lg p-2 text-slate-400 transition hover:bg-[#00E5FF]/10 hover:text-[#00E5FF]"
+                  >
+                    <Edit3 className="h-4 w-4" />
+                  </button>
+                  <button
+                    onClick={(e) => handleDeleteWedding(e, w.id, w.title)}
+                    title="Delete Wedding"
+                    className="rounded-lg p-2 text-slate-500 transition hover:bg-rose-500/10 hover:text-rose-400"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-4">
@@ -389,53 +388,51 @@ export default function StudioHome() {
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 transition hover:text-[#FFD54F]"
                 >
                   <QrCode className="h-4 w-4 text-[#FFD54F]" />
-                  Guest Page Preview
+                  Guest View
                 </button>
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-[#00E5FF]">
-                  Open Control Center
+                  Control Center
                   <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
                 </span>
               </div>
             </div>
           ))}
 
-          {/* Quick Add Card */}
           <button
-            onClick={() => setShowNewModal(true)}
-            className="flex min-h-[205px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-800 bg-slate-900/30 p-6 text-slate-400 transition hover:border-[#FFD54F]/50 hover:bg-slate-900/60 hover:text-[#FFD54F]"
+            onClick={openNewWeddingModal}
+            className="flex min-h-[190px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-800 bg-slate-900/30 p-6 text-slate-400 transition hover:border-[#FFD54F]/50 hover:bg-slate-900/60 hover:text-[#FFD54F]"
           >
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-800">
               <Plus className="h-6 w-6" />
             </div>
             <span className="mt-3 text-sm font-bold">+ Create New Wedding</span>
-            <span className="mt-1 text-xs text-slate-500">
-              Royal QR Standee + AI Gallery + Unlimited Album
-            </span>
           </button>
         </div>
       </main>
 
-      {/* + New Wedding Modal */}
-      {showNewModal && (
+      {/* Add / Edit Wedding Modal */}
+      {showWeddingModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="glass-card w-full max-w-md rounded-3xl border border-slate-700 p-6">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-white">+ Create New Wedding</h3>
+              <h3 className="text-lg font-bold text-white">
+                {editingWeddingId ? "Edit Wedding Details" : "+ Create New Wedding"}
+              </h3>
               <button
-                onClick={() => setShowNewModal(false)}
+                onClick={() => setShowWeddingModal(false)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <form onSubmit={handleCreateWedding} className="mt-5 space-y-4">
+            <form onSubmit={handleSaveWedding} className="mt-5 space-y-4">
               <div>
-                <label className="text-xs font-semibold text-slate-300">Wedding Title *</label>
+                <label className="text-xs font-semibold text-slate-300">Couple Name *</label>
                 <input
                   required
                   placeholder="e.g., Rahul weds Anjali"
-                  value={newForm.title}
-                  onChange={(e) => setNewForm({ ...newForm, title: e.target.value })}
+                  value={weddingForm.title}
+                  onChange={(e) => setWeddingForm({ ...weddingForm, title: e.target.value })}
                   className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
                 />
               </div>
@@ -444,41 +441,37 @@ export default function StudioHome() {
                   <label className="text-xs font-semibold text-slate-300">Event Date</label>
                   <input
                     type="date"
-                    value={newForm.date}
-                    onChange={(e) => setNewForm({ ...newForm, date: e.target.value })}
+                    value={weddingForm.date}
+                    onChange={(e) => setWeddingForm({ ...weddingForm, date: e.target.value })}
                     className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
                   />
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-300">City</label>
                   <input
-                    value={newForm.city}
-                    onChange={(e) => setNewForm({ ...newForm, city: e.target.value })}
+                    value={weddingForm.city}
+                    onChange={(e) => setWeddingForm({ ...weddingForm, city: e.target.value })}
                     className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-semibold text-slate-300">
-                    Family Master PIN (4-Digit)
-                  </label>
+                  <label className="text-xs font-semibold text-slate-300">Family PIN</label>
                   <input
                     maxLength={6}
-                    value={newForm.familyPin}
-                    onChange={(e) => setNewForm({ ...newForm, familyPin: e.target.value })}
+                    value={weddingForm.familyPin}
+                    onChange={(e) => setWeddingForm({ ...weddingForm, familyPin: e.target.value })}
                     className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 font-mono text-sm text-[#FFD54F] outline-none focus:border-[#FFD54F]"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-300">
-                    Album Limit (Blank = Unlimited)
-                  </label>
+                  <label className="text-xs font-semibold text-slate-300">Album Limit (Optional)</label>
                   <input
                     type="number"
                     placeholder="Unlimited"
-                    value={newForm.albumLimit}
-                    onChange={(e) => setNewForm({ ...newForm, albumLimit: e.target.value })}
+                    value={weddingForm.albumLimit}
+                    onChange={(e) => setWeddingForm({ ...weddingForm, albumLimit: e.target.value })}
                     className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
                   />
                 </div>
@@ -486,34 +479,36 @@ export default function StudioHome() {
 
               <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
                 <div>
-                  <p className="text-sm font-semibold text-white">Auto Studio Watermark</p>
-                  <p className="text-xs text-slate-400">Payment se pehle previews protected rahenge</p>
+                  <p className="text-sm font-semibold text-white">Corner Studio Watermark</p>
+                  <p className="text-xs text-slate-400">Can be toggled OFF anytime</p>
                 </div>
                 <input
                   type="checkbox"
-                  checked={newForm.watermarkEnabled}
-                  onChange={(e) => setNewForm({ ...newForm, watermarkEnabled: e.target.checked })}
+                  checked={weddingForm.watermarkEnabled}
+                  onChange={(e) =>
+                    setWeddingForm({ ...weddingForm, watermarkEnabled: e.target.checked })
+                  }
                   className="h-5 w-5 accent-[#FFD54F]"
                 />
               </label>
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-[#FFD54F] py-3 text-sm font-bold text-[#070B14] transition hover:bg-amber-300"
+                className="w-full rounded-xl bg-[#FFD54F] py-3 text-sm font-extrabold text-[#070B14] transition hover:bg-amber-300"
               >
-                Create Wedding & Generate Royal QR
+                {editingWeddingId ? "Save Wedding Changes" : "Create Wedding"}
               </button>
             </form>
           </div>
         </div>
       )}
 
-      {/* Studio Settings & Logo Upload Modal */}
+      {/* Studio Branding & Logo Modal */}
       {showSettings && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
           <div className="glass-card my-auto w-full max-w-md rounded-3xl border border-slate-700 p-6">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-white">Studio Branding & Logo</h3>
+              <h3 className="text-lg font-bold text-white">Studio Profile & Logo</h3>
               <button
                 onClick={() => setShowSettings(false)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
@@ -522,7 +517,6 @@ export default function StudioHome() {
               </button>
             </div>
             <form onSubmit={handleSaveStudio} className="mt-5 space-y-4">
-              {/* Upload Studio Logo */}
               <div className="flex items-center gap-4 rounded-2xl border border-[#FFD54F]/30 bg-slate-900/80 p-3.5">
                 {studioForm.logoUrl ? (
                   <img
@@ -536,10 +530,7 @@ export default function StudioHome() {
                   </div>
                 )}
                 <div className="flex-1">
-                  <p className="text-xs font-bold text-white">Your Studio Logo</p>
-                  <p className="text-[11px] text-slate-400">
-                    QR ke center, Royal Standee aur Guest Page par dikhega.
-                  </p>
+                  <p className="text-xs font-bold text-white">Studio Logo</p>
                   <div className="mt-2 flex items-center gap-2">
                     <input
                       ref={logoInputRef}
@@ -559,11 +550,7 @@ export default function StudioHome() {
                       ) : (
                         <Upload className="h-3.5 w-3.5" />
                       )}
-                      {logoUploading
-                        ? "Uploading..."
-                        : studioForm.logoUrl
-                        ? "Change Logo"
-                        : "Upload Studio Logo"}
+                      {logoUploading ? "Uploading..." : studioForm.logoUrl ? "Change Logo" : "Upload Logo"}
                     </button>
                     {studioForm.logoUrl && (
                       <button
@@ -609,18 +596,16 @@ export default function StudioHome() {
                 </div>
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-300">
-                  Booking WhatsApp Number (with 91)
-                </label>
+                <label className="text-xs font-semibold text-slate-300">WhatsApp (with 91)</label>
                 <input
                   value={studioForm.whatsapp || ""}
                   onChange={(e) => setStudioForm({ ...studioForm, whatsapp: e.target.value })}
-                  placeholder="919876543210"
+                  placeholder="919797711207"
                   className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-300">Instagram Handle</label>
+                <label className="text-xs font-semibold text-slate-300">Instagram</label>
                 <input
                   value={studioForm.instagram || ""}
                   onChange={(e) => setStudioForm({ ...studioForm, instagram: e.target.value })}
@@ -632,7 +617,7 @@ export default function StudioHome() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#00E5FF] py-3 text-sm font-bold text-[#070B14] transition hover:bg-cyan-300"
               >
                 <CheckCircle2 className="h-4 w-4" />
-                Save Studio Profile
+                Save Profile
               </button>
             </form>
           </div>
@@ -642,7 +627,7 @@ export default function StudioHome() {
   );
 }
 
-function KpiCard({ icon, label, value, sub }) {
+function KpiCard({ icon, label, value }) {
   return (
     <div className="glass-card rounded-2xl p-4 sm:p-5">
       <div className="flex items-center justify-between">
@@ -650,7 +635,6 @@ function KpiCard({ icon, label, value, sub }) {
         <div className="rounded-lg bg-slate-800/80 p-2">{icon}</div>
       </div>
       <p className="mt-3 text-2xl font-extrabold text-white sm:text-3xl">{value}</p>
-      <p className="mt-1 text-[11px] text-slate-500">{sub}</p>
     </div>
   );
 }

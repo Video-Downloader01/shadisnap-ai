@@ -300,7 +300,7 @@ export default function SuperAdmin() {
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Apne saare client photo studios ko add, logo upload, link share aur control karein
+                Client Studios & Live SaaS Control
               </p>
             </div>
           </div>
@@ -383,7 +383,7 @@ export default function SuperAdmin() {
           <div>
             <h2 className="text-xl font-bold text-white">Registered Photo Studios</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Har studio ka apna logo, private link aur passcode hota hai — seedha WhatsApp par bhej do.
+              Private Studio Links & Passcodes
             </p>
           </div>
           <div className="relative w-full sm:w-72">
@@ -632,7 +632,7 @@ export default function SuperAdmin() {
                 <div>
                   <label className="text-xs font-semibold text-slate-300">WhatsApp (with 91)</label>
                   <input
-                    placeholder="919876543210"
+                    placeholder="919797711207"
                     value={studioForm.whatsapp}
                     onChange={(e) => setStudioForm({ ...studioForm, whatsapp: e.target.value })}
                     className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"

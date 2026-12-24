@@ -191,7 +191,7 @@ export default function GuestPortal() {
   async function downloadSinglePhoto(photo) {
     try {
       const outUrl = wedding?.watermarkEnabled
-        ? await applyStudioWatermark(photo.dataUrl, studio?.name || "ShadiSnap")
+        ? await applyStudioWatermark(photo.dataUrl, studio?.name || "ShadiSnap", studio?.logoUrl || "")
         : photo.dataUrl;
       const resp = await fetch(outUrl);
       const blob = await resp.blob();
@@ -222,7 +222,7 @@ export default function GuestPortal() {
     if (currentLead) {
       await markLeadBookingEnquiry(currentLead.id);
     }
-    const waNum = (studio?.whatsapp || "919876543210").replace(/\D/g, "");
+    const waNum = (studio?.whatsapp || "919797711207").replace(/\D/g, "");
     const msg = encodeURIComponent(
       `Namaste ${studio?.name}! Maine ${wedding?.title} me aapki ShadiSnap AI photo gallery dekhi — bahut pasand aayi! Mujhe apne upcoming event ki booking details chahiye.`
     );
@@ -504,9 +504,12 @@ export default function GuestPortal() {
                     className="aspect-[4/5] w-full object-cover"
                   />
                   {wedding.watermarkEnabled && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                      <span className="-rotate-25 text-[11px] font-extrabold tracking-widest text-white/40">
-                        {studio?.name?.toUpperCase()}
+                    <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded-full border border-[#FFD54F]/50 bg-[#070B14]/70 px-2 py-0.5 backdrop-blur-md">
+                      {studio?.logoUrl && (
+                        <img src={studio.logoUrl} alt="" className="h-3.5 w-3.5 rounded-full object-cover" />
+                      )}
+                      <span className="font-royal-serif text-[9px] font-bold text-[#FFF8E1]">
+                        {studio?.name}
                       </span>
                     </div>
                   )}

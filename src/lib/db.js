@@ -49,7 +49,7 @@ export const DEFAULT_ADMIN = {
   brandName: "NexaFlow Studio",
   ownerName: "Raman",
   adminPin: "9999",
-  supportWhatsapp: "919876543210",
+  supportWhatsapp: "919797711207",
 };
 
 export const DEFAULT_STUDIOS = [
