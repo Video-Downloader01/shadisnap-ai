@@ -5,12 +5,12 @@
 @layer base {
   html {
     scroll-behavior: smooth;
-    scrollbar-color: #1e293b #060914;
+    scrollbar-color: #1e293b #050816;
     scrollbar-width: thin;
   }
 
   body {
-    background-color: #060914;
+    background-color: #050816;
     color: #f8fafc;
     font-family: "Manrope", "Inter", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -30,12 +30,12 @@
 .font-royal-serif { font-family: "Playfair Display", Georgia, serif; }
 .font-royal-signature { font-family: "Sacramento", cursive; }
 
-/* Viewfinder corner crop-marks in ShadiSnap's Royal Rose-Gold & Sky Cyan */
+/* Viewfinder corner crop-marks in ShadiSnap's Royal Cyan -> Gold -> Rose */
 .frame-word {
   position: relative;
   display: inline-block;
   padding: 0.03em 0.22em 0.08em;
-  background: linear-gradient(100deg, #7dd3fc 0%, #f5c77a 52%, #f472b6 100%);
+  background: linear-gradient(100deg, #7dd3fc 0%, #fbbf24 52%, #f472b6 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -43,7 +43,7 @@
   position: absolute;
   width: 11px;
   height: 11px;
-  border-color: rgba(245, 199, 122, 0.8);
+  border-color: rgba(251, 191, 36, 0.85);
   border-style: solid;
   pointer-events: none;
 }
@@ -52,66 +52,73 @@
 .frame-word i:nth-child(3) { bottom: 2px; left: 0; border-width: 0 0 1.5px 1.5px; }
 .frame-word i:nth-child(4) { bottom: 2px; right: 0; border-width: 0 1.5px 1.5px 0; }
 
-/* ShadiSnap signature primary button (Imperial Gold -> Warm Rose Amber) */
+/* Signature primary button */
 .btn-royal {
-  background: linear-gradient(105deg, #fde68a 0%, #f5c77a 48%, #e89b4f 100%);
-  color: #090d1a;
+  background: linear-gradient(105deg, #fde68a 0%, #fbbf24 48%, #f59e0b 100%);
+  color: #050816;
   font-weight: 800;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease, box-shadow 0.22s ease;
 }
 .btn-royal:hover {
-  transform: translateY(-1px);
+  transform: translateY(-2px);
   filter: brightness(1.06);
+  box-shadow: 0 12px 28px rgba(251, 191, 36, 0.24);
 }
 
-/* 3D Perspective Stage (used in Dashboard/Demo/GuestPortal) */
+/* Unified Floating Jewel Glass Card across EVERY page */
+.glass-card {
+  background: linear-gradient(155deg, rgba(19, 31, 64, 0.78), rgba(9, 15, 34, 0.88));
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: 0 12px 36px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.25s ease,
+              box-shadow 0.3s ease;
+}
+.glass-card:hover {
+  border-color: rgba(56, 189, 248, 0.32);
+  box-shadow: 0 20px 48px rgba(2, 6, 23, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Smooth Weightless Page Entrance on Every Route */
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.animate-page-enter {
+  animation: pageEnter 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .stage-3d { perspective: 1400px; }
 .preserve-3d { transform-style: preserve-3d; }
 .depth-20 { transform: translateZ(20px); }
 .depth-40 { transform: translateZ(40px); }
 .depth-65 { transform: translateZ(65px); }
 
-.cyber-grid-3d {
-  background-image:
-    linear-gradient(to right, rgba(56, 189, 248, 0.1) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(245, 199, 122, 0.08) 1px, transparent 1px);
-  background-size: 64px 64px;
-  transform: perspective(700px) rotateX(68deg);
-  transform-origin: center top;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent 82%);
-  animation: gridScroll 16s linear infinite;
-}
-
-@keyframes gridScroll {
-  from { background-position: 0 0; }
-  to { background-position: 0 64px; }
-}
-
-.glass-card {
-  background: linear-gradient(145deg, rgba(16, 24, 46, 0.88), rgba(9, 14, 29, 0.88));
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
-}
-
-.glow-cyan { box-shadow: 0 0 24px rgba(56, 189, 248, 0.24); }
-.glow-gold { box-shadow: 0 0 24px rgba(245, 199, 122, 0.26); }
+.glow-cyan { box-shadow: 0 0 24px rgba(56, 189, 248, 0.28); }
+.glow-gold { box-shadow: 0 0 24px rgba(251, 191, 36, 0.28); }
 
 @keyframes orbitCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes orbitCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
 @keyframes pulseSoft { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
-@keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes float3D { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-8px); } }
+@keyframes fadeUp { from { opacity: 0; transform: translate3d(0, 16px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes float3D { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -14px, 0); } }
 @keyframes shimmerGold { 0% { background-position: -200% center; } 100% { background-position: 200% center; } }
 
 .animate-orbit-cw { animation: orbitCW 3.2s linear infinite; }
 .animate-orbit-ccw { animation: orbitCCW 4.6s linear infinite; }
 .animate-pulse-soft { animation: pulseSoft 2.4s ease-in-out infinite; }
 .animate-fade-up { animation: fadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.animate-float-slow { animation: float3D 6s ease-in-out infinite; }
+.animate-float-slow { animation: float3D 7s ease-in-out infinite; }
 
 .text-shimmer-gold {
-  background: linear-gradient(90deg, #7dd3fc 0%, #fde68a 42%, #f5c77a 72%, #7dd3fc 100%);
+  background: linear-gradient(90deg, #7dd3fc 0%, #fde68a 42%, #f472b6 72%, #7dd3fc 100%);
   background-size: 220% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;

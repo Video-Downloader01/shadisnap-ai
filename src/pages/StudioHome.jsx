@@ -64,6 +64,7 @@ export default function StudioHome() {
   const [photoCount, setPhotoCount] = useState(0);
   const [leads, setLeads] = useState([]);
   const [showWeddingModal, setShowWeddingModal] = useState(false);
+  const [showProUpgradeModal, setShowProUpgradeModal] = useState(false);
   const [editingWeddingId, setEditingWeddingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
@@ -142,7 +143,13 @@ export default function StudioHome() {
     setPinInput("");
   }
 
+  const isProStudio = /pro|unlimited|paid|enterprise/i.test(studio?.plan || "");
+
   function openNewWeddingModal() {
+    if (!isProStudio && weddings.length >= 1) {
+      setShowProUpgradeModal(true);
+      return;
+    }
     setEditingWeddingId(null);
     setWeddingForm({
       title: "",
@@ -359,6 +366,25 @@ export default function StudioHome() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 pt-8 sm:px-6 animate-fade-up">
+        {!isProStudio && weddings.length >= 1 && (
+          <div className="glass-card mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#FBBF24]/45 px-5 py-4">
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#FBBF24]">
+                1 Free Wedding Trial Used · All Pro Features Active
+              </p>
+              <p className="mt-0.5 text-xs text-slate-300">
+                Upgrade to Pro Unlimited (₹4,999/yr) to create unlimited weddings for your studio.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowProUpgradeModal(true)}
+              className="btn-royal rounded-full px-5 py-2 text-xs"
+            >
+              Upgrade to Pro
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <KpiCard icon={<Calendar className="h-5 w-5 text-[#00E5FF]" />} label="Weddings" value={weddings.length} />
           <KpiCard icon={<ImageIcon className="h-5 w-5 text-blue-400" />} label="Photos Indexed" value={photoCount} />
@@ -532,7 +558,53 @@ export default function StudioHome() {
         </div>
       )}
 
-      {/* Studio Branding & Logo Modal */}
+      {showProUpgradeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="glass-card relative w-full max-w-md rounded-3xl border border-[#FBBF24]/50 p-6 text-center shadow-2xl sm:p-7">
+            <button
+              type="button"
+              onClick={() => setShowProUpgradeModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="mx-auto inline-flex items-center gap-1.5 rounded-full bg-[#FBBF24]/15 px-3.5 py-1 text-xs font-bold text-[#FBBF24]">
+              <Sparkles className="h-3.5 w-3.5" />
+              Free Trial Limit Reached (1/1 Wedding)
+            </div>
+            <h3 className="mt-4 text-2xl font-extrabold text-white">
+              Upgrade to Pro Unlimited
+            </h3>
+            <p className="mt-2 text-sm text-slate-300">
+              Your first full wedding was 100% free with all Pro features! To create your next
+              wedding and unlock unlimited shoots all year, activate Pro Unlimited.
+            </p>
+            <div className="mt-5 rounded-2xl border border-white/10 bg-[#050816]/80 p-4 text-left text-xs text-slate-200 space-y-2">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                <span className="font-bold text-[#FBBF24]">Pro Unlimited Studio</span>
+                <span className="text-lg font-extrabold text-white">₹4,999 / yr</span>
+              </div>
+              <p>✓ Unlimited weddings & unlimited guests</p>
+              <p>✓ 99.8% Cloud Selfie Face Match + Follow/Review Gate</p>
+              <p>✓ 1-Click Windows RAW .BAT Sorter + Your Studio Branding</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const msg = encodeURIComponent(
+                  `Hi ShadiSnap team! I completed my 1 Free Wedding trial and want to upgrade to Pro Unlimited (₹4,999/yr).\nStudio: ${studio?.name || ""}\nStudio ID: ${studio?.id || ""}`
+                );
+                window.open(`https://wa.me/919797711207?text=${msg}`, "_blank", "noopener,noreferrer");
+              }}
+              className="btn-royal mt-6 w-full rounded-full py-3.5 text-sm"
+            >
+              Upgrade Now on WhatsApp
+            </button>
+          </div>
+        </div>
+      )}
+
+            {/* Studio Branding & Logo Modal */}
       {showSettings && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
           <div className="glass-card my-auto w-full max-w-md rounded-3xl border border-slate-700 p-6">

@@ -503,18 +503,6 @@ export default function GuestPortal() {
             </p>
           </div>
 
-          {!socialUnlocked &&
-          studio?.requireSocialGate !== false &&
-          (studio?.instagram?.trim() || studio?.googleReviewUrl?.trim()) ? (
-            <SocialUnlockGate
-              studio={studio}
-              weddingId={weddingId}
-              onUnlocked={(info) => {
-                setSocialUnlocked(true);
-                if (info?.reviewerName && !guestName) setGuestName(info.reviewerName);
-              }}
-            />
-          ) : (
           <form onSubmit={handleFindMyPhotos} className="mt-6 space-y-4">
             {/* Selfie Oval Scanner */}
             <div className="glass-card flex flex-col items-center rounded-3xl border border-[#FFD54F]/25 p-5">
@@ -616,7 +604,6 @@ export default function GuestPortal() {
               )}
             </button>
           </form>
-          )}
 
           <div className="mt-8 flex items-center justify-center gap-2 opacity-70">
             <ShadiSnapLogo size={22} />
@@ -653,7 +640,7 @@ export default function GuestPortal() {
               <p className="hidden">
               </p>
             </div>
-            {matchedPhotos.length > 0 && (
+            {matchedPhotos.length > 0 && (socialUnlocked || studio?.requireSocialGate === false || (!studio?.instagram?.trim() && !studio?.googleReviewUrl?.trim())) && (
               <button
                 disabled={downloadingAll}
                 onClick={() => downloadAllHD(matchedPhotos)}
@@ -665,7 +652,28 @@ export default function GuestPortal() {
             )}
           </div>
 
-          {matchedPhotos.length === 0 ? (
+          {matchedPhotos.length > 0 &&
+          !socialUnlocked &&
+          studio?.requireSocialGate !== false &&
+          (studio?.instagram?.trim() || studio?.googleReviewUrl?.trim()) ? (
+            <div className="mt-5">
+              <div className="grid grid-cols-3 gap-2 opacity-55 blur-[5px] pointer-events-none select-none">
+                {matchedPhotos.slice(0, 6).map((p) => (
+                  <div key={p.id} className="aspect-square overflow-hidden rounded-xl bg-slate-900">
+                    <img src={p.url} alt="" className="h-full w-full object-cover" />
+                  </div>
+                ))}
+              </div>
+              <SocialUnlockGate
+                studio={studio}
+                weddingId={weddingId}
+                onUnlocked={(info) => {
+                  setSocialUnlocked(true);
+                  if (info?.reviewerName && !guestName) setGuestName(info.reviewerName);
+                }}
+              />
+            </div>
+          ) : matchedPhotos.length === 0 ? (
             <div className="glass-card mt-6 rounded-3xl p-8 text-center">
               <p className="text-sm font-bold text-white">Aapki Selfie Save Ho Gayi Hai! ✓</p>
               <p className="mt-1.5 text-xs text-slate-400">
