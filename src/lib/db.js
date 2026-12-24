@@ -450,7 +450,7 @@ export async function savePhoto(photo) {
       data_url: photo.dataUrl,
       width: photo.width || 0,
       height: photo.height || 0,
-      face_count: (photo.faceDescriptors || []).length,
+      face_count: typeof photo.faceCount === 'number' ? photo.faceCount : (photo.faceDescriptors || []).length,
       album_selected: Boolean(photo.albumSelected),
       deleted: Boolean(photo.deleted),
       private_only: Boolean(photo.privateOnly),
@@ -488,6 +488,7 @@ export async function updatePhoto(photoId, patch) {
   if (isCloudEnabled) {
     const dbPatch = {};
     if (patch.dataUrl !== undefined) dbPatch.data_url = patch.dataUrl;
+    if (patch.faceCount !== undefined) dbPatch.face_count = patch.faceCount;
     if (patch.albumSelected !== undefined) dbPatch.album_selected = patch.albumSelected;
     if (patch.deleted !== undefined) dbPatch.deleted = patch.deleted;
     if (patch.privateOnly !== undefined) dbPatch.private_only = patch.privateOnly;

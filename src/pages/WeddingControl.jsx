@@ -45,6 +45,7 @@ import {
   getLeads,
 } from "../lib/db";
 import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
+import { getCloudAIStatus, indexPhotoInAwsRekognition, deleteWeddingAwsCollection } from "../lib/rekognitionClient";
 import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import {
   COUPLE_FONTS,
@@ -133,6 +134,7 @@ export default function WeddingControl() {
 
   // Upload mode: "turbo-only" (fastest for 500-900 photos, scan after) | "upload-and-ai" (instant scan during upload)
   const [uploadMode, setUploadMode] = useState("turbo-only");
+  const [awsActive, setAwsActive] = useState(false);
   const [uploadState, setUploadState] = useState({
     running: false,
     done: 0,
@@ -168,6 +170,8 @@ export default function WeddingControl() {
         }
       }
       const st = found ? await getStudioById(found.studioId) : null;
+      const aiStatus = await getCloudAIStatus();
+      setAwsActive(Boolean(aiStatus.awsEnabled));
       setStudio(st);
       setWedding(found);
       setPhotos(pList);
@@ -308,7 +312,7 @@ export default function WeddingControl() {
         : `Turbo Uploading ${queue.length} photos (${concurrency}x speed)...`,
     });
 
-    if (runAI) {
+    if (runAI && !awsActive) {
       await loadFaceModels((msg) => setUploadState((prev) => ({ ...prev, status: msg })));
     }
 
@@ -328,23 +332,36 @@ export default function WeddingControl() {
           // 1. Memory-safe binary JPEG compression (NO huge base64 strings!)
           const { blob, width, height } = await compressToHDBlob(file, maxWidth, quality);
 
-          // 2. Upload binary Blob to Cloudinary (with 25s timeout + 2 auto-retries)
-          //    AND if AI mode is ON, extract faces in parallel with upload!
-          const [finalUrl, faceDescriptors] = await Promise.all([
-            uploadImageToCloudinary(blob, file.name, studio, id),
-            runAI ? runAISafe(blob) : Promise.resolve([]),
-          ]);
+          const photoId = `ph_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+          let finalUrl = "";
+          let faceDescriptors = [];
+          let awsFaceCount = 0;
+
+          if (runAI && awsActive) {
+            finalUrl = await uploadImageToCloudinary(blob, file.name, studio, id);
+            try {
+              const out = await indexPhotoInAwsRekognition(id, photoId, finalUrl);
+              if (out.ok) awsFaceCount = out.faceCount || 0;
+            } catch (e) {
+              console.warn("AWS upload-time index skipped:", e);
+            }
+          } else {
+            [finalUrl, faceDescriptors] = await Promise.all([
+              uploadImageToCloudinary(blob, file.name, studio, id),
+              runAI ? runAISafe(blob) : Promise.resolve([]),
+            ]);
+          }
 
           // 3. Queue into fast 15-photo Supabase batch insert!
           pendingBatch.push({
-            id: `ph_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            id: photoId,
             weddingId: id,
             fileName: file.name,
             dataUrl: finalUrl,
             width,
             height,
             faceDescriptors,
-            faceCount: faceDescriptors.length,
+            faceCount: awsActive && runAI ? awsFaceCount : faceDescriptors.length,
             albumSelected: false,
             privateOnly: false,
             deleted: false,
@@ -427,30 +444,59 @@ export default function WeddingControl() {
       status: "Loading 2x2 Tiled Group-Photo AI Engine...",
     });
 
-    await loadFaceModels((msg) => setUploadState((prev) => ({ ...prev, status: msg })));
-
-    for (const p of targets) {
-      if (cancelUploadRef.current) break;
-      try {
-        // Always use full 2x2 tiled group-photo scan so back-row faces are captured!
-        const descriptors = await extractFaceDescriptors(p.dataUrl, { fastMode: false });
-        await savePhotoFaces(p.id, id, descriptors);
-        totalFacesFound += descriptors.length;
-      } catch (err) {
-        console.error("AI re-scan failed for", p.fileName, err);
-      } finally {
-        done++;
-        const elapsedMin = Math.max((Date.now() - startTime) / 60000, 0.02);
-        const speedPerMin = Math.round(done / elapsedMin);
-        setUploadState({
-          running: true,
-          done,
-          total: targets.length,
-          failed: 0,
-          speedPerMin,
-          status: `Group AI Scan (${done}/${targets.length}) • ${totalFacesFound} faces found • ${p.fileName}`,
-        });
-        await new Promise((r) => setTimeout(r, 25));
+    if (awsActive) {
+      let idxCursor = 0;
+      const runAwsWorker = async () => {
+        while (idxCursor < targets.length && !cancelUploadRef.current) {
+          const p = targets[idxCursor++];
+          try {
+            const out = await indexPhotoInAwsRekognition(id, p.id, p.dataUrl);
+            if (out.ok) {
+              totalFacesFound += out.faceCount || 0;
+              await updatePhoto(p.id, { faceCount: out.faceCount || 0 });
+            }
+          } catch (err) {
+            console.error("AWS index failed for", p.fileName, err);
+          } finally {
+            done++;
+            const elapsedMin = Math.max((Date.now() - startTime) / 60000, 0.02);
+            const speedPerMin = Math.round(done / elapsedMin);
+            setUploadState({
+              running: true,
+              done,
+              total: targets.length,
+              failed: 0,
+              speedPerMin,
+              status: `AWS 99.8% Cloud Scan (${done}/${targets.length}) • ${totalFacesFound} faces • ${speedPerMin}/min`,
+            });
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(6, targets.length) }, () => runAwsWorker()));
+    } else {
+      await loadFaceModels((msg) => setUploadState((prev) => ({ ...prev, status: msg })));
+      for (const p of targets) {
+        if (cancelUploadRef.current) break;
+        try {
+          const descriptors = await extractFaceDescriptors(p.dataUrl, { fastMode: false });
+          await savePhotoFaces(p.id, id, descriptors);
+          totalFacesFound += descriptors.length;
+        } catch (err) {
+          console.error("AI re-scan failed for", p.fileName, err);
+        } finally {
+          done++;
+          const elapsedMin = Math.max((Date.now() - startTime) / 60000, 0.02);
+          const speedPerMin = Math.round(done / elapsedMin);
+          setUploadState({
+            running: true,
+            done,
+            total: targets.length,
+            failed: 0,
+            speedPerMin,
+            status: `Group AI Scan (${done}/${targets.length}) • ${totalFacesFound} faces found • ${p.fileName}`,
+          });
+          await new Promise((r) => setTimeout(r, 25));
+        }
       }
     }
 
@@ -867,7 +913,20 @@ export default function WeddingControl() {
               </div>
 
               <div className="glass-card rounded-3xl p-6 space-y-4">
-                <h3 className="text-base font-bold text-white">Share Links</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-base font-bold text-white">Share Links</h3>
+                  <button
+                    onClick={() => {
+                      const invite = `Namaste! 🙏 *${wedding.title}* ki sabhi HD Wedding Photos ab live hain!\n\nApni saari photos 2 second me paane ke liye link open karein aur 1 selfie lein:\n${guestLink}\n\n— *${studio?.name || "ShadiSnap Studio"}*`;
+                      navigator.clipboard.writeText(invite);
+                      flashCopy("WhatsApp Invite Message Copied!");
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 px-3 py-1.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Copy WhatsApp Invite
+                  </button>
+                </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-400">Guest Selfie Link</label>
                   <div className="mt-1.5 flex gap-2">
@@ -958,6 +1017,11 @@ export default function WeddingControl() {
                   <h2 className="mt-3 text-xl font-bold text-white">
                     Turbo Bulk Upload (PC & Mobile Ready)
                   </h2>
+                  <div className="mt-2 flex justify-center">
+                    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${awsActive ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border-amber-400/40 bg-amber-400/10 text-[#FFD54F]"}`}>
+                      {awsActive ? "⚡ AWS Rekognition 99.8% Cloud AI LIVE" : "🧠 Browser AI Active (Add AWS Keys in Vercel for 99.8% Cloud AI)"}
+                    </span>
+                  </div>
 
                   {/* Upload Speed Mode Toggle */}
                   <div className="mx-auto mt-4 inline-flex flex-wrap justify-center gap-2 rounded-2xl border border-slate-800 bg-slate-950/80 p-1.5">
@@ -1268,7 +1332,7 @@ export default function WeddingControl() {
                 <button
                   onClick={async () => {
                     if (!window.confirm("Clear ALL photos from cloud storage? (Leads stay safe)")) return;
-                    await clearWeddingPhotosOnly(wedding.id);
+                    await Promise.all([clearWeddingPhotosOnly(wedding.id), deleteWeddingAwsCollection(wedding.id)]);
                     flashCopy("Photos Cleared! Leads Safe.");
                     refresh();
                   }}
