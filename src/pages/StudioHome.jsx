@@ -641,6 +641,28 @@ export default function StudioHome() {
                   className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
                 />
               </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-300">Google Review Link (for non-Instagram guests)</label>
+                <input
+                  value={studioForm.googleReviewUrl || ""}
+                  onChange={(e) => setStudioForm({ ...studioForm, googleReviewUrl: e.target.value })}
+                  placeholder="https://g.page/r/your-studio/review"
+                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
+                />
+              </div>
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-700/80 bg-slate-900/70 px-3.5 py-2.5">
+                <span className="text-xs font-semibold text-slate-200">
+                  Require Instagram Follow or Google Review before Selfie Search
+                </span>
+                <input
+                  type="checkbox"
+                  checked={studioForm.requireSocialGate !== false}
+                  onChange={(e) =>
+                    setStudioForm({ ...studioForm, requireSocialGate: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[#00E5FF]"
+                />
+              </label>
               <button
                 type="submit"
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#00E5FF] py-3 text-sm font-bold text-[#070B14] transition hover:bg-cyan-300"

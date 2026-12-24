@@ -27,6 +27,7 @@ import {
 } from "../lib/db";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
+import SocialUnlockGate from "../components/SocialUnlockGate";
 import { isCloudEnabled } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie, STRICT_FACE_THRESHOLD, BALANCED_FACE_THRESHOLD } from "../lib/faceEngine";
 import { getCloudAIStatus, searchSelfieInAwsRekognition } from "../lib/rekognitionClient";
@@ -68,6 +69,13 @@ export default function GuestPortal() {
   const [strictMode, setStrictMode] = useState(true);
   const [lastDescriptor, setLastDescriptor] = useState(null);
   const [awsActive, setAwsActive] = useState(false);
+  const [socialUnlocked, setSocialUnlocked] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(`ss_social_unlock_${weddingId}`));
+    } catch {
+      return false;
+    }
+  });
   const [currentLead, setCurrentLead] = useState(null);
   const [downloadingAll, setDownloadingAll] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
@@ -495,6 +503,18 @@ export default function GuestPortal() {
             </p>
           </div>
 
+          {!socialUnlocked &&
+          studio?.requireSocialGate !== false &&
+          (studio?.instagram?.trim() || studio?.googleReviewUrl?.trim()) ? (
+            <SocialUnlockGate
+              studio={studio}
+              weddingId={weddingId}
+              onUnlocked={(info) => {
+                setSocialUnlocked(true);
+                if (info?.reviewerName && !guestName) setGuestName(info.reviewerName);
+              }}
+            />
+          ) : (
           <form onSubmit={handleFindMyPhotos} className="mt-6 space-y-4">
             {/* Selfie Oval Scanner */}
             <div className="glass-card flex flex-col items-center rounded-3xl border border-[#FFD54F]/25 p-5">
@@ -596,6 +616,7 @@ export default function GuestPortal() {
               )}
             </button>
           </form>
+          )}
 
           <div className="mt-8 flex items-center justify-center gap-2 opacity-70">
             <ShadiSnapLogo size={22} />
