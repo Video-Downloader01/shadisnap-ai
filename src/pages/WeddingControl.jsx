@@ -126,6 +126,7 @@ export default function WeddingControl() {
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const replaceInputRef = useRef(null);
+  const replaceFolderInputRef = useRef(null);
 
   const guestLink = `${window.location.origin}/e/${id}`;
   const familyLink = `${window.location.origin}/e/${id}?mode=family`;
@@ -345,7 +346,7 @@ export default function WeddingControl() {
   }
 
   async function handleReplaceEdited(e) {
-    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith("image/"));
+    const files = Array.from(e.target.files || []).filter((f) => f.type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name));
     if (!files.length) return;
     let replaced = 0;
     for (const file of files) {
@@ -775,6 +776,15 @@ export default function WeddingControl() {
                 onChange={handleReplaceEdited}
                 className="hidden"
               />
+              <input
+                ref={replaceFolderInputRef}
+                type="file"
+                multiple
+                webkitdirectory=""
+                directory=""
+                onChange={handleReplaceEdited}
+                className="hidden"
+              />
 
               <div className="mt-5 flex flex-wrap justify-center gap-3">
                 <button
@@ -794,11 +804,11 @@ export default function WeddingControl() {
                   Select Entire Folder
                 </button>
                 <button
-                  onClick={() => replaceInputRef.current?.click()}
+                  onClick={() => replaceFolderInputRef.current?.click()}
                   className="flex items-center gap-2 rounded-xl border border-[#FFD54F]/50 bg-[#FFD54F]/10 px-5 py-3 text-xs font-bold text-[#FFD54F] hover:bg-[#FFD54F]/20"
                 >
-                  <RefreshCw className="h-4 w-4" />
-                  Replace Edited Photos
+                  <FolderOpen className="h-4 w-4" />
+                  Replace Edited Folder
                 </button>
               </div>
 
@@ -927,13 +937,22 @@ export default function WeddingControl() {
           <div className="space-y-5">
             <div className="glass-card flex flex-wrap items-center justify-between gap-3 rounded-3xl p-6">
               <h2 className="text-lg font-bold text-white">Edit Requests ({editPhotos.length})</h2>
-              <button
-                onClick={() => replaceInputRef.current?.click()}
-                className="flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14]"
-              >
-                <RefreshCw className="h-4 w-4" />
-                Replace Edited Photos
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => replaceFolderInputRef.current?.click()}
+                  className="glow-gold flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14]"
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  Replace Edited Folder
+                </button>
+                <button
+                  onClick={() => replaceInputRef.current?.click()}
+                  className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-slate-200 hover:border-[#FFD54F]"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Select Files
+                </button>
+              </div>
             </div>
 
             {editPhotos.length === 0 ? (

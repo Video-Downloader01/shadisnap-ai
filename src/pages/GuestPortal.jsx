@@ -30,6 +30,12 @@ import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import { isCloudEnabled } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie } from "../lib/faceEngine";
 import { applyStudioWatermark } from "../lib/imageTools";
+import {
+  verifyPinConstantTime,
+  getRemainingLockSeconds,
+  recordFailedAttempt,
+  clearLockAttempts,
+} from "../lib/security";
 
 const EDIT_TAGS = [
   "Dark Face - Brighten",
@@ -230,14 +236,26 @@ export default function GuestPortal() {
   }
 
   function handlePinSubmit(digit) {
+    const scope = `family_${wedding?.id || "ev"}`;
+    const lockSec = getRemainingLockSeconds(scope);
+    if (lockSec > 0) {
+      setPinError(`Locked for ${Math.ceil(lockSec / 60)} min after 5 wrong tries.`);
+      return;
+    }
     const next = (pinInput + digit).slice(0, 6);
     setPinInput(next);
     setPinError("");
-    if (next === wedding?.familyPin) {
+    if (verifyPinConstantTime(next, wedding?.familyPin)) {
+      clearLockAttempts(scope);
       setMode("family-album");
       setPinInput("");
     } else if (next.length >= (wedding?.familyPin?.length || 4)) {
-      setPinError("Galat Family PIN! Dubara try karein.");
+      const res = recordFailedAttempt(scope);
+      setPinError(
+        res.locked
+          ? "Security Lock: 5 wrong attempts. Try again in 5 min."
+          : `Galat Family PIN (${res.remainingAttempts} tries left)`
+      );
       setTimeout(() => setPinInput(""), 650);
     }
   }

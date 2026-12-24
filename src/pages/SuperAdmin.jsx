@@ -38,6 +38,15 @@ import {
 import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
 import { compressToHD } from "../lib/imageTools";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
+import {
+  verifyPinConstantTime,
+  getRemainingLockSeconds,
+  recordFailedAttempt,
+  clearLockAttempts,
+  createTimedSession,
+  isTimedSessionValid,
+  clearTimedSession,
+} from "../lib/security";
 
 const PLANS = ["Free Trial", "Pro Monthly (₹2,999)", "Annual VIP (₹24,999)"];
 
@@ -46,7 +55,7 @@ export default function SuperAdmin() {
   const logoInputRef = useRef(null);
   const [adminCfg, setAdminCfg] = useState(null);
   const [unlocked, setUnlocked] = useState(
-    () => sessionStorage.getItem("shadisnap_super_admin") === "1"
+    () => isTimedSessionValid("super_admin")
   );
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
@@ -104,17 +113,28 @@ export default function SuperAdmin() {
 
   function handleUnlock(e) {
     e.preventDefault();
-    if (pinInput.trim() === (adminCfg?.adminPin || "9999")) {
-      sessionStorage.setItem("shadisnap_super_admin", "1");
+    const lockSec = getRemainingLockSeconds("super_admin");
+    if (lockSec > 0) {
+      setPinError(`Too many wrong attempts. Locked for ${Math.ceil(lockSec / 60)} min.`);
+      return;
+    }
+    if (verifyPinConstantTime(pinInput, adminCfg?.adminPin || "9999")) {
+      clearLockAttempts("super_admin");
+      createTimedSession("super_admin");
       setUnlocked(true);
       setPinError("");
     } else {
-      setPinError("Galat Super Admin PIN! Default PIN: 9999");
+      const res = recordFailedAttempt("super_admin");
+      setPinError(
+        res.locked
+          ? "Security Lock: 5 wrong attempts. Try again in 5 minutes."
+          : `Invalid PIN (${res.remainingAttempts} attempts left)`
+      );
     }
   }
 
   function handleLock() {
-    sessionStorage.removeItem("shadisnap_super_admin");
+    clearTimedSession("super_admin");
     setUnlocked(false);
     setPinInput("");
   }
@@ -256,7 +276,7 @@ export default function SuperAdmin() {
             </button>
           </form>
           <p className="mt-4 text-[11px] text-slate-500">
-            Default PIN: <span className="font-mono font-bold text-slate-300">9999</span> (andar se kabhi bhi change kar sakte ho)
+            Protected by 5-attempt Brute-Force Lock & Timed Session
           </p>
         </div>
       </div>

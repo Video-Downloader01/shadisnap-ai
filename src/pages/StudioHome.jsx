@@ -35,6 +35,15 @@ import {
 import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import { compressToHD } from "../lib/imageTools";
 import Luxury3DBackground from "../components/Luxury3DBackground";
+import {
+  verifyPinConstantTime,
+  getRemainingLockSeconds,
+  recordFailedAttempt,
+  clearLockAttempts,
+  createTimedSession,
+  isTimedSessionValid,
+  clearTimedSession,
+} from "../lib/security";
 
 export default function StudioHome() {
   const { studioId } = useParams();
@@ -80,8 +89,8 @@ export default function StudioHome() {
     setStudioForm(st);
 
     const isAdminBypass =
-      searchParams.get("admin") === "1" && sessionStorage.getItem("shadisnap_super_admin") === "1";
-    const isSessionUnlocked = sessionStorage.getItem(`shadisnap_studio_${st.id}`) === "1";
+      searchParams.get("admin") === "1" && isTimedSessionValid("super_admin");
+    const isSessionUnlocked = isTimedSessionValid(`studio_${st.id}`);
     if (isAdminBypass || isSessionUnlocked) {
       setUnlocked(true);
     }
@@ -102,17 +111,29 @@ export default function StudioHome() {
 
   function handleUnlock(e) {
     e.preventDefault();
-    if (pinInput.trim() === (studio?.passcode || "1234")) {
-      sessionStorage.setItem(`shadisnap_studio_${studio.id}`, "1");
+    const scope = `studio_${studio?.id || "main"}`;
+    const lockSec = getRemainingLockSeconds(scope);
+    if (lockSec > 0) {
+      setPinError(`Locked for ${Math.ceil(lockSec / 60)} min after 5 failed attempts.`);
+      return;
+    }
+    if (verifyPinConstantTime(pinInput, studio?.passcode || "1234")) {
+      clearLockAttempts(scope);
+      createTimedSession(scope);
       setUnlocked(true);
       setPinError("");
     } else {
-      setPinError("Invalid Studio Passcode.");
+      const res = recordFailedAttempt(scope);
+      setPinError(
+        res.locked
+          ? "Security Lock: 5 wrong attempts. Try again in 5 min."
+          : `Invalid Passcode (${res.remainingAttempts} tries left)`
+      );
     }
   }
 
   function handleLock() {
-    if (studio) sessionStorage.removeItem(`shadisnap_studio_${studio.id}`);
+    if (studio) clearTimedSession(`studio_${studio.id}`);
     setUnlocked(false);
     setPinInput("");
   }

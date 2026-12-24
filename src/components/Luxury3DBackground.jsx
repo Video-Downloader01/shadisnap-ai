@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 
-// 60fps 3D Depth Particle Starfield + Golden Wedding Bokeh Canvas Background
+// Ultra-Fast Royal Champagne-Gold & Obsidian 3D Bokeh + Aurora Silk Background
+// Automatically adapts particle count for buttery 60fps on mobile phones & desktops
 export default function Luxury3DBackground() {
   const canvasRef = useRef(null);
 
@@ -12,15 +13,17 @@ export default function Luxury3DBackground() {
     let w = (canvas.width = window.innerWidth);
     let h = (canvas.height = window.innerHeight);
 
+    const isMobile = w < 768;
+    const COUNT = isMobile ? 26 : 62;
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
-    const COUNT = Math.min(85, Math.floor((w * h) / 16000));
-    const particles = Array.from({ length: COUNT }, () => ({
+
+    const orbs = Array.from({ length: COUNT }, () => ({
       x: (Math.random() - 0.5) * w * 1.4,
       y: (Math.random() - 0.5) * h * 1.4,
-      z: Math.random() * 1100 + 100,
-      r: Math.random() * 2.4 + 0.9,
-      gold: Math.random() > 0.42,
-      speed: Math.random() * 1.1 + 0.45,
+      z: Math.random() * 1000 + 120,
+      r: Math.random() * (isMobile ? 2.6 : 3.2) + 1.0,
+      hue: Math.random() > 0.28 ? "gold" : Math.random() > 0.5 ? "rose" : "cyan",
+      speed: Math.random() * 0.75 + 0.35,
     }));
 
     const onResize = () => {
@@ -28,8 +31,9 @@ export default function Luxury3DBackground() {
       h = canvas.height = window.innerHeight;
     };
     const onMove = (e) => {
-      mouse.tx = (e.clientX / w - 0.5) * 90;
-      mouse.ty = (e.clientY / h - 0.5) * 60;
+      if (isMobile) return;
+      mouse.tx = (e.clientX / w - 0.5) * 75;
+      mouse.ty = (e.clientY / h - 0.5) * 50;
     };
 
     window.addEventListener("resize", onResize);
@@ -42,61 +46,41 @@ export default function Luxury3DBackground() {
 
       const cx = w / 2 - mouse.x;
       const cy = h / 2 - mouse.y;
-      const fov = 560;
+      const fov = 540;
 
-      const projected = [];
-
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
+      for (let i = 0; i < orbs.length; i++) {
+        const p = orbs[i];
         p.z -= p.speed;
-        if (p.z <= 20) {
-          p.z = 1180;
+        if (p.z <= 25) {
+          p.z = 1120;
           p.x = (Math.random() - 0.5) * w * 1.4;
           p.y = (Math.random() - 0.5) * h * 1.4;
         }
         const scale = fov / p.z;
         const sx = cx + p.x * scale;
         const sy = cy + p.y * scale;
-        const rad = Math.max(0.6, p.r * scale);
-        const alpha = Math.min(0.88, (1 - p.z / 1200) * 1.15);
+        const rad = Math.max(0.8, p.r * scale);
+        const alpha = Math.min(0.85, (1 - p.z / 1150) * 1.1);
 
-        if (sx >= -30 && sx <= w + 30 && sy >= -30 && sy <= h + 30) {
-          projected.push({ sx, sy, alpha, gold: p.gold });
-
-          const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad * 4.5);
-          if (p.gold) {
-            grad.addColorStop(0, `rgba(255, 213, 79, ${alpha})`);
-            grad.addColorStop(0.4, `rgba(245, 158, 11, ${alpha * 0.35})`);
-            grad.addColorStop(1, "rgba(255, 213, 79, 0)");
+        if (sx >= -40 && sx <= w + 40 && sy >= -40 && sy <= h + 40) {
+          const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad * 5);
+          if (p.hue === "gold") {
+            grad.addColorStop(0, `rgba(255, 223, 128, ${alpha})`);
+            grad.addColorStop(0.35, `rgba(245, 158, 11, ${alpha * 0.32})`);
+            grad.addColorStop(1, "rgba(245, 158, 11, 0)");
+          } else if (p.hue === "rose") {
+            grad.addColorStop(0, `rgba(251, 113, 133, ${alpha * 0.85})`);
+            grad.addColorStop(0.4, `rgba(190, 24, 93, ${alpha * 0.25})`);
+            grad.addColorStop(1, "rgba(190, 24, 93, 0)");
           } else {
-            grad.addColorStop(0, `rgba(0, 229, 255, ${alpha})`);
-            grad.addColorStop(0.4, `rgba(56, 189, 248, ${alpha * 0.3})`);
+            grad.addColorStop(0, `rgba(0, 229, 255, ${alpha * 0.85})`);
+            grad.addColorStop(0.4, `rgba(14, 165, 233, ${alpha * 0.25})`);
             grad.addColorStop(1, "rgba(0, 229, 255, 0)");
           }
           ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.arc(sx, sy, rad * 4.5, 0, Math.PI * 2);
+          ctx.arc(sx, sy, rad * 5, 0, Math.PI * 2);
           ctx.fill();
-        }
-      }
-
-      // Subtle 3D constellation lines between nearby bright particles
-      ctx.lineWidth = 0.7;
-      for (let i = 0; i < projected.length; i++) {
-        for (let j = i + 1; j < projected.length; j++) {
-          const dx = projected[i].sx - projected[j].sx;
-          const dy = projected[i].sy - projected[j].sy;
-          const dist = dx * dx + dy * dy;
-          if (dist < 13500) {
-            const lineAlpha = (1 - dist / 13500) * 0.16;
-            ctx.strokeStyle = projected[i].gold
-              ? `rgba(255, 213, 79, ${lineAlpha})`
-              : `rgba(0, 229, 255, ${lineAlpha})`;
-            ctx.beginPath();
-            ctx.moveTo(projected[i].sx, projected[i].sy);
-            ctx.lineTo(projected[j].sx, projected[j].sy);
-            ctx.stroke();
-          }
         }
       }
 
@@ -112,11 +96,13 @@ export default function Luxury3DBackground() {
   }, []);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-      <canvas ref={canvasRef} className="h-full w-full" />
-      <div className="absolute -left-28 -top-28 h-[420px] w-[420px] rounded-full bg-[#00E5FF]/14 blur-[130px] animate-pulse-soft" />
-      <div className="absolute -right-28 top-1/4 h-[460px] w-[460px] rounded-full bg-[#FFD54F]/14 blur-[140px] animate-pulse-soft" />
-      <div className="absolute bottom-[-80px] left-0 right-0 h-[340px] cyber-grid-3d opacity-45" />
+    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#05070E]">
+      {/* Royal Velvet & Champagne Silk Ambient Gradients */}
+      <div className="absolute -left-32 -top-32 h-[420px] w-[420px] rounded-full bg-amber-500/15 blur-[130px] animate-pulse-soft" />
+      <div className="absolute -right-28 top-1/4 h-[460px] w-[460px] rounded-full bg-rose-600/14 blur-[140px] animate-pulse-soft" />
+      <div className="absolute bottom-[-60px] left-1/4 h-[380px] w-[380px] rounded-full bg-[#00E5FF]/10 blur-[130px]" />
+      <canvas ref={canvasRef} className="relative z-10 h-full w-full" />
+      <div className="absolute bottom-[-90px] left-0 right-0 h-[300px] cyber-grid-3d opacity-35" />
     </div>
   );
 }

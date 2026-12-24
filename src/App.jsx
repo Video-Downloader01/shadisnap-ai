@@ -1,24 +1,52 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import LandingPage from "./pages/LandingPage";
-import SuperAdmin from "./pages/SuperAdmin";
-import StudioHome from "./pages/StudioHome";
-import WeddingControl from "./pages/WeddingControl";
-import GuestPortal from "./pages/GuestPortal";
+import ShadiSnapLoader from "./components/ShadiSnapLoader";
+
+// Code-Split Lazy Loading for Ultra-Fast Mobile & Desktop Load Speed
+const LandingPage = lazy(() => import("./pages/LandingPage"));
+const SuperAdmin = lazy(() => import("./pages/SuperAdmin"));
+const StudioHome = lazy(() => import("./pages/StudioHome"));
+const WeddingControl = lazy(() => import("./pages/WeddingControl"));
+const GuestPortal = lazy(() => import("./pages/GuestPortal"));
+
+function RestrictedPage() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[#05070E] px-4 text-center">
+      <p className="font-mono text-xs font-bold tracking-widest text-rose-400">404 • RESTRICTED</p>
+      <h1 className="font-royal-serif mt-2 text-2xl font-bold text-white">Page Not Found</h1>
+      <a
+        href="/"
+        className="mt-5 rounded-xl border border-[#FFD54F]/40 bg-[#FFD54F]/10 px-5 py-2.5 text-xs font-bold text-[#FFD54F] hover:bg-[#FFD54F]/20"
+      >
+        Return Home
+      </a>
+    </div>
+  );
+}
 
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/admin" element={<SuperAdmin />} />
-        <Route path="/s/:studioId" element={<StudioHome />} />
-        <Route path="/s/:studioId/wedding/:id" element={<WeddingControl />} />
-        <Route path="/studio" element={<StudioHome />} />
-        <Route path="/studio/wedding/:id" element={<WeddingControl />} />
-        <Route path="/e/:weddingId" element={<GuestPortal />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={<ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Loading..." />}>
+        <Routes>
+          {/* Public Luxury 3D Home Website */}
+          <Route path="/" element={<LandingPage />} />
+
+          {/* Secret Case-Sensitive Super Admin HQ (Blocks /ADMIN, /Admin, /admin guessing!) */}
+          <Route path="/hq-nexaflow" caseSensitive element={<SuperAdmin />} />
+
+          {/* Private Per-Studio SaaS Dashboard (Case-Sensitive) */}
+          <Route path="/s/:studioId" caseSensitive element={<StudioHome />} />
+          <Route path="/s/:studioId/wedding/:id" caseSensitive element={<WeddingControl />} />
+
+          {/* Guest & Family Mobile Portal (Case-Sensitive) */}
+          <Route path="/e/:weddingId" caseSensitive element={<GuestPortal />} />
+
+          {/* Any wrong case or guessed /admin /ADMIN route -> Blocked 404 */}
+          <Route path="/admin" element={<RestrictedPage />} />
+          <Route path="*" element={<RestrictedPage />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }
