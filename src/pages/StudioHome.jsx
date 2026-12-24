@@ -144,6 +144,8 @@ export default function StudioHome() {
   }
 
   const isProStudio = /pro|unlimited|paid|enterprise/i.test(studio?.plan || "");
+  const isSuperAdminSession = isTimedSessionValid("super_admin");
+  const isTrialIdentityLocked = Boolean(editingWeddingId) && !isProStudio && !isSuperAdminSession;
 
   function openNewWeddingModal() {
     if (!isProStudio && weddings.length >= 1) {
@@ -180,10 +182,12 @@ export default function StudioHome() {
     e.preventDefault();
     if (!weddingForm.title.trim() || !studio) return;
     if (editingWeddingId) {
+      const existing = weddings.find((w) => w.id === editingWeddingId);
+      const lockIdentity = !isProStudio && !isSuperAdminSession;
       await updateWedding(editingWeddingId, {
-        title: weddingForm.title.trim(),
-        date: weddingForm.date,
-        city: weddingForm.city.trim(),
+        title: lockIdentity && existing ? existing.title : weddingForm.title.trim(),
+        date: lockIdentity && existing ? existing.date : weddingForm.date,
+        city: lockIdentity && existing ? existing.city : weddingForm.city.trim(),
         familyPin: weddingForm.familyPin.trim(),
         albumLimit: Number(weddingForm.albumLimit) || 0,
         watermarkEnabled: weddingForm.watermarkEnabled,
@@ -227,6 +231,10 @@ export default function StudioHome() {
 
   async function handleDeleteWedding(e, id, title) {
     e.stopPropagation();
+    if (!isProStudio && !isSuperAdminSession) {
+      setShowProUpgradeModal(true);
+      return;
+    }
     if (!window.confirm(`Delete "${title}" and all its photos?`)) return;
     await deleteWedding(id);
     refresh();
@@ -481,14 +489,28 @@ export default function StudioHome() {
               </button>
             </div>
             <form onSubmit={handleSaveWedding} className="mt-5 space-y-4">
+              {isTrialIdentityLocked && (
+                <div className="flex items-start gap-2 rounded-2xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3.5 py-2.5 text-[11px] font-semibold text-[#FDE68A]">
+                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#FBBF24]" />
+                  <span>
+                    Free Trial me Couple Name, Date & City 1 bar set hone ke baad lock rehte hain. Unlimited weddings ke liye Pro activate karein.
+                  </span>
+                </div>
+              )}
               <div>
-                <label className="text-xs font-semibold text-slate-300">Couple Name *</label>
+                <label className="flex items-center justify-between text-xs font-semibold text-slate-300">
+                  <span>Couple Name *</span>
+                  {isTrialIdentityLocked && <span className="text-[10px] text-[#FBBF24]">Locked (Free Trial)</span>}
+                </label>
                 <input
                   required
+                  disabled={isTrialIdentityLocked}
                   placeholder="e.g., Rahul weds Anjali"
                   value={weddingForm.title}
                   onChange={(e) => setWeddingForm({ ...weddingForm, title: e.target.value })}
-                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
+                  className={`mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF] ${
+                    isTrialIdentityLocked ? "cursor-not-allowed opacity-55" : ""
+                  }`}
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -496,17 +518,23 @@ export default function StudioHome() {
                   <label className="text-xs font-semibold text-slate-300">Event Date</label>
                   <input
                     type="date"
+                    disabled={isTrialIdentityLocked}
                     value={weddingForm.date}
                     onChange={(e) => setWeddingForm({ ...weddingForm, date: e.target.value })}
-                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
+                    className={`mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF] ${
+                      isTrialIdentityLocked ? "cursor-not-allowed opacity-55" : ""
+                    }`}
                   />
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-300">City</label>
                   <input
+                    disabled={isTrialIdentityLocked}
                     value={weddingForm.city}
                     onChange={(e) => setWeddingForm({ ...weddingForm, city: e.target.value })}
-                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
+                    className={`mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF] ${
+                      isTrialIdentityLocked ? "cursor-not-allowed opacity-55" : ""
+                    }`}
                   />
                 </div>
               </div>

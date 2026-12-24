@@ -22,13 +22,17 @@
   font-family: "Manrope", system-ui, -apple-system, sans-serif;
 }
 
-/* 6 Royal Couple Calligraphy Font Classes */
+/* 10 Royal Couple Calligraphy & Luxury Font Classes */
 .font-royal-script { font-family: "Great Vibes", cursive; }
 .font-royal-brush { font-family: "Alex Brush", cursive; }
 .font-royal-dancing { font-family: "Dancing Script", cursive; }
 .font-royal-crown { font-family: "Cinzel Decorative", serif; }
 .font-royal-serif { font-family: "Playfair Display", Georgia, serif; }
 .font-royal-signature { font-family: "Sacramento", cursive; }
+.font-royal-parisienne { font-family: "Parisienne", cursive; }
+.font-royal-pinyon { font-family: "Pinyon Script", cursive; }
+.font-royal-tangerine { font-family: "Tangerine", cursive; }
+.font-royal-cormorant { font-family: "Cormorant Garamond", Georgia, serif; font-style: italic; }
 
 /* Viewfinder corner crop-marks in ShadiSnap's Royal Cyan -> Gold -> Rose */
 .frame-word {
@@ -93,6 +97,43 @@
 }
 .animate-page-enter {
   animation: pageEnter 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Pro Lightbox Swipe / Slide & Instant Heart Pop Animations */
+@keyframes lightboxSlideNext {
+  from {
+    opacity: 0.25;
+    transform: translate3d(54px, 0, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes lightboxSlidePrev {
+  from {
+    opacity: 0.25;
+    transform: translate3d(-54px, 0, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes heartPop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.38); }
+  70% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+.animate-slide-next {
+  animation: lightboxSlideNext 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-slide-prev {
+  animation: lightboxSlidePrev 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-heart-pop {
+  animation: heartPop 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .stage-3d { perspective: 1400px; }

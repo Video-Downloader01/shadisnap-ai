@@ -49,7 +49,7 @@ import {
   clearTimedSession,
 } from "../lib/security";
 
-const PLANS = ["Free Trial", "Pro Monthly (₹2,999)", "Annual VIP (₹24,999)"];
+const PLANS = ["Free Trial", "Pro Unlimited (₹4,999/yr)", "Pro Monthly (₹1,999/mo)", "Annual VIP (₹24,999)"];
 
 export default function SuperAdmin() {
   const navigate = useNavigate();
@@ -217,6 +217,24 @@ export default function SuperAdmin() {
   async function handleToggleActive(st) {
     await updateStudio(st.id, { active: !st.active });
     notify(st.active ? `${st.name} Paused!` : `${st.name} Activated!`);
+    refresh();
+  }
+
+  async function handleToggleProPlan(st) {
+    const isCurrentlyPro = /pro|unlimited|paid|enterprise/i.test(st.plan || "");
+    const nextPlan = isCurrentlyPro ? "Free Trial" : "Pro Unlimited (₹4,999/yr)";
+    if (
+      isCurrentlyPro &&
+      !window.confirm(`"${st.name}" ko wapas Free Trial plan par shift karna hai?`)
+    ) {
+      return;
+    }
+    await updateStudio(st.id, { plan: nextPlan, active: true });
+    notify(
+      isCurrentlyPro
+        ? `${st.name} moved to Free Trial`
+        : `⚡ ${st.name} upgraded to Pro Unlimited!`
+    );
     refresh();
   }
 
@@ -496,6 +514,23 @@ export default function SuperAdmin() {
 
                 {/* Action Buttons */}
                 <div className="mt-5 space-y-2 border-t border-slate-800 pt-4">
+                  {(() => {
+                    const isPro = /pro|unlimited|paid|enterprise/i.test(st.plan || "");
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleProPlan(st)}
+                        className={`flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold transition ${
+                          isPro
+                            ? "border border-emerald-400/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                            : "btn-royal shadow-lg"
+                        }`}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        {isPro ? "✓ Pro Unlimited Active (Switch to Free)" : "⚡ Upgrade Studio to Pro Unlimited"}
+                      </button>
+                    );
+                  })()}
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => copyLink(stLink, `${st.name} Link Copied!`)}

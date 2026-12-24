@@ -14,6 +14,8 @@ import {
   Check,
   Loader2,
   FolderDown,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   getStudioById,
@@ -84,9 +86,17 @@ export default function GuestPortal() {
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
   const [activePhoto, setActivePhoto] = useState(null);
+  const [lightboxSource, setLightboxSource] = useState("family"); // 'guest' | 'family'
+  const [slideDir, setSlideDir] = useState(""); // 'next' | 'prev' | ''
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const [heartPopId, setHeartPopId] = useState(null);
+  const [quickToast, setQuickToast] = useState("");
   const [editModalPhoto, setEditModalPhoto] = useState(null);
   const [selectedTags, setSelectedTags] = useState([]);
   const [customNote, setCustomNote] = useState("");
+
+  const touchStartRef = useRef({ x: 0, y: 0, active: false });
+  const wheelLockRef = useRef(0);
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -341,44 +351,119 @@ export default function GuestPortal() {
     }
   }
 
-  async function toggleAlbumHeart(photo) {
-    await updatePhoto(photo.id, { albumSelected: !photo.albumSelected });
-    refresh();
-    if (activePhoto?.id === photo.id) {
-      setActivePhoto({ ...activePhoto, albumSelected: !photo.albumSelected });
-    }
+  function flashQuickToast(msg) {
+    setQuickToast(msg);
+    setTimeout(() => {
+      setQuickToast((prev) => (prev === msg ? "" : prev));
+    }, 1800);
   }
 
-  async function markClientDelete(photo) {
+  function openPhotoLightbox(photo, source = "family") {
+    setLightboxSource(source);
+    setSlideDir("");
+    setDragOffsetX(0);
+    setActivePhoto(photo);
+  }
+
+  function toggleAlbumHeart(photo) {
+    if (!photo) return;
+    const nextVal = !photo.albumSelected;
+    // Check album limit only when adding
+    if (nextVal && wedding?.albumLimit > 0) {
+      const currentSelected = allPhotos.filter((p) => !p.deleted && p.albumSelected).length;
+      if (currentSelected >= wedding.albumLimit) {
+        flashQuickToast(`Album limit (${wedding.albumLimit} photos) full!`);
+        return;
+      }
+    }
+    // 0ms Optimistic instant update — ZERO loading flash!
+    setHeartPopId(photo.id);
+    setTimeout(() => setHeartPopId((cur) => (cur === photo.id ? null : cur)), 360);
+    setAllPhotos((prev) =>
+      prev.map((p) => (p.id === photo.id ? { ...p, albumSelected: nextVal } : p))
+    );
+    setActivePhoto((prev) =>
+      prev?.id === photo.id ? { ...prev, albumSelected: nextVal } : prev
+    );
+    flashQuickToast(nextVal ? "❤️ Album me add ho gaya!" : "Album se remove kiya");
+
+    updatePhoto(photo.id, { albumSelected: nextVal }).catch((err) => {
+      console.error("Album heart sync failed", err);
+      setAllPhotos((prev) =>
+        prev.map((p) => (p.id === photo.id ? { ...p, albumSelected: !nextVal } : p))
+      );
+      setActivePhoto((prev) =>
+        prev?.id === photo.id ? { ...prev, albumSelected: !nextVal } : prev
+      );
+      flashQuickToast("Sync failed — dobara try karein");
+    });
+  }
+
+  function markClientDelete(photo) {
+    if (!photo) return;
     if (
       !window.confirm(
         "Ye photo sabhi mehmaanon se turant hide aur permanent delete ke liye mark ho jayegi. Confirm?"
       )
     )
       return;
-    await updatePhoto(photo.id, { deleted: true, albumSelected: false });
-    setActivePhoto(null);
-    refresh();
-  }
+    const currentList = allPhotos.filter((p) => !p.deleted);
+    const idx = currentList.findIndex((p) => p.id === photo.id);
+    const remaining = currentList.filter((p) => p.id !== photo.id);
+    const nextPhoto = remaining.length > 0 ? remaining[Math.min(idx, remaining.length - 1)] : null;
 
-  async function togglePrivateOnly(photo) {
-    await updatePhoto(photo.id, { privateOnly: !photo.privateOnly });
-    refresh();
-    if (activePhoto?.id === photo.id) {
-      setActivePhoto({ ...activePhoto, privateOnly: !photo.privateOnly });
-    }
-  }
+    setAllPhotos((prev) =>
+      prev.map((p) => (p.id === photo.id ? { ...p, deleted: true, albumSelected: false } : p))
+    );
+    setActivePhoto(nextPhoto);
+    flashQuickToast("Photo hide & delete queue me daal diya");
 
-  async function saveEditRequest() {
-    if (!editModalPhoto) return;
-    await updatePhoto(editModalPhoto.id, {
-      editTags: selectedTags,
-      editNote: customNote.trim(),
+    updatePhoto(photo.id, { deleted: true, albumSelected: false }).catch((err) => {
+      console.error("Delete sync failed", err);
     });
+  }
+
+  function togglePrivateOnly(photo) {
+    if (!photo) return;
+    const nextVal = !photo.privateOnly;
+    setAllPhotos((prev) =>
+      prev.map((p) => (p.id === photo.id ? { ...p, privateOnly: nextVal } : p))
+    );
+    setActivePhoto((prev) =>
+      prev?.id === photo.id ? { ...prev, privateOnly: nextVal } : prev
+    );
+    flashQuickToast(nextVal ? "🔒 Private Only ON" : "🔓 Public Guest Match ON");
+
+    updatePhoto(photo.id, { privateOnly: nextVal }).catch((err) => {
+      console.error("Private toggle sync failed", err);
+      setAllPhotos((prev) =>
+        prev.map((p) => (p.id === photo.id ? { ...p, privateOnly: !nextVal } : p))
+      );
+    });
+  }
+
+  function saveEditRequest() {
+    if (!editModalPhoto) return;
+    const targetId = editModalPhoto.id;
+    const nextTags = [...selectedTags];
+    const nextNote = customNote.trim();
+
+    setAllPhotos((prev) =>
+      prev.map((p) =>
+        p.id === targetId ? { ...p, editTags: nextTags, editNote: nextNote } : p
+      )
+    );
+    setActivePhoto((prev) =>
+      prev?.id === targetId ? { ...prev, editTags: nextTags, editNote: nextNote } : prev
+    );
     setEditModalPhoto(null);
     setSelectedTags([]);
     setCustomNote("");
-    refresh();
+    flashQuickToast("✨ Edit request studio ko bhej diya!");
+
+    updatePhoto(targetId, { editTags: nextTags, editNote: nextNote }).catch((err) => {
+      console.error("Edit request sync failed", err);
+    });
   }
 
   if (pageLoading) {
@@ -394,6 +479,94 @@ export default function GuestPortal() {
 
   const visibleFamilyPhotos = allPhotos.filter((p) => !p.deleted);
   const selectedAlbumCount = visibleFamilyPhotos.filter((p) => p.albumSelected).length;
+  const lightboxList = lightboxSource === "guest" ? matchedPhotos : visibleFamilyPhotos;
+  const activeIndex = activePhoto
+    ? lightboxList.findIndex((p) => p.id === activePhoto.id)
+    : -1;
+
+  function stepLightbox(delta) {
+    if (!activePhoto || lightboxList.length <= 1 || activeIndex < 0) return;
+    const nextIdx = (activeIndex + delta + lightboxList.length) % lightboxList.length;
+    setSlideDir(delta > 0 ? "next" : "prev");
+    setDragOffsetX(0);
+    setActivePhoto(lightboxList[nextIdx]);
+  }
+
+  useEffect(() => {
+    if (!activePhoto) return;
+    const onKey = (e) => {
+      if (editModalPhoto) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        stepLightbox(1);
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        stepLightbox(-1);
+      } else if (e.key === "Escape") {
+        setActivePhoto(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activePhoto, activeIndex, lightboxList, editModalPhoto]);
+
+  useEffect(() => {
+    if (!activePhoto || lightboxList.length <= 1 || activeIndex < 0) return;
+    // Preload next & previous image for zero-lag sliding
+    const nextP = lightboxList[(activeIndex + 1) % lightboxList.length];
+    const prevP = lightboxList[(activeIndex - 1 + lightboxList.length) % lightboxList.length];
+    [nextP, prevP].forEach((item) => {
+      if (item?.dataUrl) {
+        const pre = new Image();
+        pre.src = item.dataUrl;
+      }
+    });
+  }, [activePhoto?.id, activeIndex, lightboxList]);
+
+  function handleLightboxTouchStart(e) {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      active: true,
+    };
+  }
+
+  function handleLightboxTouchMove(e) {
+    if (!touchStartRef.current.active || e.touches.length !== 1) return;
+    const dx = e.touches[0].clientX - touchStartRef.current.x;
+    const dy = e.touches[0].clientY - touchStartRef.current.y;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      setDragOffsetX(Math.max(-180, Math.min(180, dx)));
+    }
+  }
+
+  function handleLightboxTouchEnd(e) {
+    if (!touchStartRef.current.active) return;
+    touchStartRef.current.active = false;
+    const endX = e.changedTouches?.[0]?.clientX ?? touchStartRef.current.x;
+    const endY = e.changedTouches?.[0]?.clientY ?? touchStartRef.current.y;
+    const dx = endX - touchStartRef.current.x;
+    const dy = endY - touchStartRef.current.y;
+    setDragOffsetX(0);
+
+    // Horizontal swipe OR vertical swipe triggers smooth next/prev
+    if (Math.abs(dx) > 48 && Math.abs(dx) >= Math.abs(dy)) {
+      stepLightbox(dx < 0 ? 1 : -1);
+    } else if (Math.abs(dy) > 65 && Math.abs(dy) > Math.abs(dx)) {
+      stepLightbox(dy < 0 ? 1 : -1);
+    }
+  }
+
+  function handleLightboxWheel(e) {
+    if (editModalPhoto || lightboxList.length <= 1) return;
+    const now = Date.now();
+    if (now - wheelLockRef.current < 260) return;
+    const dominant = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (Math.abs(dominant) < 18) return;
+    wheelLockRef.current = now;
+    stepLightbox(dominant > 0 ? 1 : -1);
+  }
 
   return (
     <div className="mx-auto min-h-screen max-w-md bg-[#070B14] pb-28">
@@ -691,13 +864,14 @@ export default function GuestPortal() {
               {matchedPhotos.map((p) => (
                 <div
                   key={p.id}
-                  className="glass-card relative overflow-hidden rounded-2xl"
+                  onClick={() => openPhotoLightbox(p, "guest")}
+                  className="glass-card group relative cursor-pointer overflow-hidden rounded-2xl transition active:scale-[0.98]"
                 >
                   <img
                     src={p.dataUrl}
                     alt={p.fileName}
                     loading="lazy"
-                    className="aspect-[4/5] w-full object-cover"
+                    className="aspect-[4/5] w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                   />
                   {wedding.watermarkEnabled && (
                     <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1 rounded-full border border-[#FFD54F]/50 bg-[#070B14]/70 px-2 py-0.5 backdrop-blur-md">
@@ -713,7 +887,10 @@ export default function GuestPortal() {
                     {p.matchScore || 95}% Match
                   </span>
                   <button
-                    onClick={() => downloadSinglePhoto(p)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      downloadSinglePhoto(p);
+                    }}
                     className="absolute bottom-2 right-2 flex items-center gap-1 rounded-lg bg-black/80 px-2.5 py-1.5 text-[11px] font-bold text-white backdrop-blur-md"
                   >
                     <Download className="h-3.5 w-3.5 text-[#FFD54F]" /> HD
@@ -802,28 +979,40 @@ export default function GuestPortal() {
             {visibleFamilyPhotos.map((p) => (
               <div
                 key={p.id}
-                onClick={() => setActivePhoto(p)}
-                className={`glass-card relative cursor-pointer overflow-hidden rounded-2xl border-2 ${
-                  p.albumSelected ? "border-rose-500" : "border-slate-800"
+                onClick={() => openPhotoLightbox(p, "family")}
+                className={`glass-card group relative cursor-pointer overflow-hidden rounded-2xl border-2 transition active:scale-[0.98] ${
+                  p.albumSelected ? "border-rose-500 shadow-lg shadow-rose-500/20" : "border-slate-800"
                 }`}
               >
                 <img
                   src={p.dataUrl}
                   alt={p.fileName}
                   loading="lazy"
-                  className="aspect-[4/5] w-full object-cover"
+                  className="aspect-[4/5] w-full object-cover transition duration-300 group-hover:scale-[1.03]"
                 />
-                <div className="absolute right-2 top-2 flex gap-1">
+                <div className="absolute right-2 top-2 flex items-center gap-1.5">
                   {p.privateOnly && (
-                    <span className="rounded-full bg-amber-500 p-1 text-[#070B14]">
+                    <span className="rounded-full bg-amber-500 p-1.5 text-[#070B14] shadow">
                       <Lock className="h-3 w-3" />
                     </span>
                   )}
-                  {p.albumSelected && (
-                    <span className="rounded-full bg-rose-500 p-1 text-white">
-                      <Heart className="h-3 w-3 fill-white" />
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleAlbumHeart(p);
+                    }}
+                    title="Instant Album Select"
+                    className={`rounded-full p-1.5 shadow-lg transition active:scale-90 ${
+                      heartPopId === p.id ? "animate-heart-pop" : ""
+                    } ${
+                      p.albumSelected
+                        ? "bg-rose-500 text-white"
+                        : "bg-black/60 text-white/85 backdrop-blur-md hover:bg-rose-500/80"
+                    }`}
+                  >
+                    <Heart className={`h-3.5 w-3.5 ${p.albumSelected ? "fill-white" : ""}`} />
+                  </button>
                 </div>
                 {p.editTags?.length > 0 && (
                   <span className="absolute bottom-2 left-2 rounded-full bg-amber-500/90 px-2 py-0.5 text-[10px] font-bold text-[#070B14]">
@@ -836,67 +1025,195 @@ export default function GuestPortal() {
         </div>
       )}
 
-      {/* FULL-SCREEN OWNER PHOTO REVIEW MODAL */}
+      {/* FLOATING INSTANT TOAST (ZERO LOADER) */}
+      {quickToast && (
+        <div className="pointer-events-none fixed left-1/2 top-20 z-[70] -translate-x-1/2 rounded-full border border-white/15 bg-[#0B1228]/95 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-xl animate-fade-up">
+          {quickToast}
+        </div>
+      )}
+
+      {/* PRO SWIPE / SCROLL / KEYBOARD ANIMATED LIGHTBOX (GUEST + FAMILY) */}
       {activePhoto && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-black/95">
-          <div className="flex items-center justify-between p-4">
-            <p className="truncate text-xs font-bold text-slate-300">{activePhoto.fileName}</p>
-            <button
-              onClick={() => setActivePhoto(null)}
-              className="rounded-full bg-slate-800 p-2 text-white"
-            >
-              <X className="h-5 w-5" />
-            </button>
+        <div
+          onWheel={handleLightboxWheel}
+          className="fixed inset-0 z-50 flex flex-col bg-[#030612]/96 backdrop-blur-xl select-none"
+        >
+          {/* Top Bar */}
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {lightboxList.length > 0 && activeIndex >= 0 && (
+                <span className="shrink-0 rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/15 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#7DD3FC]">
+                  {activeIndex + 1} / {lightboxList.length}
+                </span>
+              )}
+              <p className="truncate text-xs font-semibold text-slate-300">
+                {activePhoto.fileName}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => downloadSinglePhoto(activePhoto)}
+                title="Download HD"
+                className="flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/20"
+              >
+                <Download className="h-3.5 w-3.5 text-[#FBBF24]" /> HD
+              </button>
+              <button
+                type="button"
+                onClick={() => setActivePhoto(null)}
+                className="rounded-full bg-white/10 p-2 text-white transition hover:bg-white/20"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
           </div>
-          <div className="flex flex-1 items-center justify-center p-4">
-            <img
-              src={activePhoto.dataUrl}
-              alt={activePhoto.fileName}
-              className="max-h-[65vh] rounded-2xl object-contain"
-            />
-          </div>
-          <div className="grid grid-cols-4 gap-2 border-t border-slate-800 bg-slate-950 p-4">
-            <button
-              onClick={() => toggleAlbumHeart(activePhoto)}
-              className={`flex flex-col items-center gap-1 rounded-2xl py-3 text-[11px] font-bold ${
-                activePhoto.albumSelected
-                  ? "bg-rose-500 text-white"
-                  : "bg-slate-900 text-slate-300"
-              }`}
-            >
-              <Heart className={`h-5 w-5 ${activePhoto.albumSelected ? "fill-white" : ""}`} />
-              Album Select
-            </button>
-            <button
-              onClick={() => markClientDelete(activePhoto)}
-              className="flex flex-col items-center gap-1 rounded-2xl bg-slate-900 py-3 text-[11px] font-bold text-rose-400"
-            >
-              <Trash2 className="h-5 w-5" />
-              Delete
-            </button>
-            <button
-              onClick={() => togglePrivateOnly(activePhoto)}
-              className={`flex flex-col items-center gap-1 rounded-2xl py-3 text-[11px] font-bold ${
-                activePhoto.privateOnly
-                  ? "bg-[#FFD54F] text-[#070B14]"
-                  : "bg-slate-900 text-slate-300"
-              }`}
-            >
-              <Lock className="h-5 w-5" />
-              Private Only
-            </button>
-            <button
-              onClick={() => {
-                setEditModalPhoto(activePhoto);
-                setSelectedTags(activePhoto.editTags || []);
-                setCustomNote(activePhoto.editNote || "");
+
+          {/* Interactive Swipe / Scroll Stage */}
+          <div
+            onTouchStart={handleLightboxTouchStart}
+            onTouchMove={handleLightboxTouchMove}
+            onTouchEnd={handleLightboxTouchEnd}
+            className="relative flex flex-1 items-center justify-center overflow-hidden px-3 py-4 touch-none"
+          >
+            {lightboxList.length > 1 && (
+              <button
+                type="button"
+                onClick={() => stepLightbox(-1)}
+                aria-label="Previous Photo"
+                className="absolute left-2.5 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition hover:scale-105 hover:bg-black/80 active:scale-95 sm:left-5"
+              >
+                <ChevronLeft className="h-6 w-6" />
+              </button>
+            )}
+
+            <div
+              key={activePhoto.id}
+              style={{
+                transform: dragOffsetX ? `translate3d(${dragOffsetX}px, 0, 0) scale(${1 - Math.min(0.06, Math.abs(dragOffsetX) / 1600)})` : undefined,
+                transition: dragOffsetX ? "none" : "transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)",
               }}
-              className="flex flex-col items-center gap-1 rounded-2xl bg-slate-900 py-3 text-[11px] font-bold text-[#00E5FF]"
+              className={`relative flex max-h-full max-w-full items-center justify-center ${
+                slideDir === "next"
+                  ? "animate-slide-next"
+                  : slideDir === "prev"
+                  ? "animate-slide-prev"
+                  : ""
+              }`}
             >
-              <Sparkles className="h-5 w-5" />
-              Request Edit
-            </button>
+              <img
+                src={activePhoto.dataUrl}
+                alt={activePhoto.fileName}
+                draggable={false}
+                className="max-h-[68vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl ring-1 ring-white/10"
+              />
+              {lightboxSource === "guest" && activePhoto.matchScore && (
+                <span className="absolute left-3 top-3 rounded-full border border-[#38BDF8]/40 bg-black/70 px-3 py-1 text-[11px] font-bold text-[#7DD3FC] backdrop-blur-md">
+                  {activePhoto.matchScore}% Face Match
+                </span>
+              )}
+              {lightboxSource === "family" && activePhoto.albumSelected && (
+                <span className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-rose-500 px-3 py-1 text-[11px] font-extrabold text-white shadow-lg">
+                  <Heart className="h-3.5 w-3.5 fill-white" /> Selected
+                </span>
+              )}
+            </div>
+
+            {lightboxList.length > 1 && (
+              <button
+                type="button"
+                onClick={() => stepLightbox(1)}
+                aria-label="Next Photo"
+                className="absolute right-2.5 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/55 text-white backdrop-blur-md transition hover:scale-105 hover:bg-black/80 active:scale-95 sm:right-5"
+              >
+                <ChevronRight className="h-6 w-6" />
+              </button>
+            )}
+
+            {lightboxList.length > 1 && (
+              <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-white/10 bg-black/50 px-3 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
+                Swipe ya Scroll karein next photo ke liye
+              </div>
+            )}
           </div>
+
+          {/* Bottom Controls */}
+          {lightboxSource === "family" ? (
+            <div className="grid grid-cols-4 gap-2 border-t border-white/10 bg-[#060B1A]/95 p-3.5">
+              <button
+                type="button"
+                onClick={() => toggleAlbumHeart(activePhoto)}
+                className={`flex flex-col items-center gap-1 rounded-2xl py-3 text-[11px] font-bold transition active:scale-95 ${
+                  heartPopId === activePhoto.id ? "animate-heart-pop" : ""
+                } ${
+                  activePhoto.albumSelected
+                    ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30"
+                    : "bg-slate-900/90 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                <Heart className={`h-5 w-5 ${activePhoto.albumSelected ? "fill-white" : ""}`} />
+                {activePhoto.albumSelected ? "Selected ✓" : "Album Select"}
+              </button>
+              <button
+                type="button"
+                onClick={() => markClientDelete(activePhoto)}
+                className="flex flex-col items-center gap-1 rounded-2xl bg-slate-900/90 py-3 text-[11px] font-bold text-rose-400 transition hover:bg-slate-800 active:scale-95"
+              >
+                <Trash2 className="h-5 w-5" />
+                Delete
+              </button>
+              <button
+                type="button"
+                onClick={() => togglePrivateOnly(activePhoto)}
+                className={`flex flex-col items-center gap-1 rounded-2xl py-3 text-[11px] font-bold transition active:scale-95 ${
+                  activePhoto.privateOnly
+                    ? "bg-[#FBBF24] text-[#050816]"
+                    : "bg-slate-900/90 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                <Lock className="h-5 w-5" />
+                Private Only
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditModalPhoto(activePhoto);
+                  setSelectedTags(activePhoto.editTags || []);
+                  setCustomNote(activePhoto.editNote || "");
+                }}
+                className="flex flex-col items-center gap-1 rounded-2xl bg-slate-900/90 py-3 text-[11px] font-bold text-[#38BDF8] transition hover:bg-slate-800 active:scale-95"
+              >
+                <Sparkles className="h-5 w-5" />
+                Request Edit
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-[#060B1A]/95 px-4 py-3.5">
+              <button
+                type="button"
+                onClick={() => stepLightbox(-1)}
+                disabled={lightboxList.length <= 1}
+                className="flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-bold text-slate-200 disabled:opacity-40"
+              >
+                <ChevronLeft className="h-4 w-4" /> Prev
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadSinglePhoto(activePhoto)}
+                className="btn-royal flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs"
+              >
+                <Download className="h-4 w-4" /> Download HD Photo
+              </button>
+              <button
+                type="button"
+                onClick={() => stepLightbox(1)}
+                disabled={lightboxList.length <= 1}
+                className="flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-bold text-slate-200 disabled:opacity-40"
+              >
+                Next <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

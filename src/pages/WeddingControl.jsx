@@ -49,6 +49,7 @@ import { getCloudAIStatus, indexPhotoInAwsRekognition, deleteWeddingAwsCollectio
 import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import {
   COUPLE_FONTS,
+  normalizeInstagramHandle,
   compressToHDBlob,
   autoEnhancePhoto,
   buildLightroomFilterString,
@@ -63,6 +64,8 @@ const STANDEE_THEMES = [
   {
     id: "maharaja-maroon",
     label: "Maharaja Maroon",
+    swatch: "#5B0E24",
+    qrInk: "#2A0815",
     cardBg: "bg-gradient-to-b from-[#2A0815] via-[#5B0E24] to-[#1B0510]",
     border: "border-[#FFD54F]",
     studioText: "text-white",
@@ -76,21 +79,25 @@ const STANDEE_THEMES = [
   },
   {
     id: "royal-gold",
-    label: "Midnight Gold",
+    label: "Midnight Sapphire",
+    swatch: "#0E1A35",
+    qrInk: "#070B14",
     cardBg: "bg-gradient-to-b from-[#050A16] via-[#0E1A35] to-[#070B14]",
-    border: "border-[#FFD54F]/80",
+    border: "border-[#FBBF24]/85",
     studioText: "text-white",
-    cityPill: "bg-[#00E5FF] text-[#050A16]",
-    phoneText: "text-[#FFD54F]",
-    qrRing: "border-[#FFD54F]",
-    ribbon: "bg-slate-900/95 border-[#FFD54F] text-[#FFD54F]",
-    subRibbon: "bg-slate-800/90 border-[#00E5FF]/50 text-slate-100",
-    ctaText: "text-[#00E5FF]",
+    cityPill: "bg-[#38BDF8] text-[#050A16]",
+    phoneText: "text-[#FBBF24]",
+    qrRing: "border-[#FBBF24]",
+    ribbon: "bg-slate-900/95 border-[#FBBF24] text-[#FBBF24]",
+    subRibbon: "bg-slate-800/90 border-[#38BDF8]/50 text-slate-100",
+    ctaText: "text-[#38BDF8]",
     footerText: "text-slate-400",
   },
   {
     id: "ivory-floral",
     label: "Ivory Pearl",
+    swatch: "#F5E6CC",
+    qrInk: "#450A0A",
     cardBg: "bg-gradient-to-b from-[#FFFDF7] via-[#FBF3E4] to-[#F5E6CC]",
     border: "border-amber-600",
     studioText: "text-[#450A0A]",
@@ -102,6 +109,110 @@ const STANDEE_THEMES = [
     ctaText: "text-[#881337]",
     footerText: "text-[#450A0A]/65",
   },
+  {
+    id: "emerald-rajwada",
+    label: "Emerald Rajwada",
+    swatch: "#064E3B",
+    qrInk: "#022C22",
+    cardBg: "bg-gradient-to-b from-[#031A15] via-[#064E3B] to-[#021410]",
+    border: "border-[#FCD34D]",
+    studioText: "text-emerald-50",
+    cityPill: "bg-[#FCD34D] text-[#031A15]",
+    phoneText: "text-[#FCD34D]",
+    qrRing: "border-amber-400",
+    ribbon: "bg-[#FFFBEB] border-amber-500 text-emerald-900",
+    subRibbon: "bg-emerald-900/95 border-amber-400/70 text-amber-100",
+    ctaText: "text-[#FCD34D]",
+    footerText: "text-emerald-100/70",
+  },
+  {
+    id: "rose-velvet",
+    label: "Rose Velvet",
+    swatch: "#6D1B44",
+    qrInk: "#3B0722",
+    cardBg: "bg-gradient-to-b from-[#290B1A] via-[#6D1B44] to-[#1C0712]",
+    border: "border-pink-300",
+    studioText: "text-rose-50",
+    cityPill: "bg-pink-400 text-[#290B1A]",
+    phoneText: "text-pink-200",
+    qrRing: "border-pink-400",
+    ribbon: "bg-rose-50 border-pink-400 text-pink-950",
+    subRibbon: "bg-pink-950/90 border-pink-300/60 text-pink-100",
+    ctaText: "text-pink-200",
+    footerText: "text-pink-100/70",
+  },
+  {
+    id: "peacock-teal",
+    label: "Peacock Teal",
+    swatch: "#0B4F6C",
+    qrInk: "#042433",
+    cardBg: "bg-gradient-to-b from-[#041B26] via-[#0B4F6C] to-[#03121A]",
+    border: "border-amber-200",
+    studioText: "text-teal-50",
+    cityPill: "bg-teal-300 text-teal-950",
+    phoneText: "text-amber-200",
+    qrRing: "border-teal-400",
+    ribbon: "bg-teal-50 border-teal-500 text-teal-950",
+    subRibbon: "bg-teal-950/90 border-teal-300/60 text-teal-100",
+    ctaText: "text-amber-200",
+    footerText: "text-teal-100/70",
+  },
+  {
+    id: "obsidian-noir",
+    label: "Obsidian Noir",
+    swatch: "#18181B",
+    qrInk: "#09090B",
+    cardBg: "bg-gradient-to-b from-[#09090B] via-[#18181B] to-[#050507]",
+    border: "border-zinc-300/80",
+    studioText: "text-zinc-50",
+    cityPill: "bg-zinc-100 text-zinc-950",
+    phoneText: "text-zinc-300",
+    qrRing: "border-zinc-300",
+    ribbon: "bg-zinc-900 border-zinc-400 text-white",
+    subRibbon: "bg-zinc-800 border-zinc-500 text-zinc-200",
+    ctaText: "text-zinc-200",
+    footerText: "text-zinc-400",
+  },
+  {
+    id: "saffron-haldi",
+    label: "Saffron Haldi",
+    swatch: "#B45309",
+    qrInk: "#451A03",
+    cardBg: "bg-gradient-to-b from-[#451A03] via-[#B45309] to-[#451A03]",
+    border: "border-yellow-200",
+    studioText: "text-amber-50",
+    cityPill: "bg-[#7C2D12] text-amber-100",
+    phoneText: "text-yellow-200",
+    qrRing: "border-yellow-400",
+    ribbon: "bg-amber-50 border-amber-500 text-amber-950",
+    subRibbon: "bg-amber-950/90 border-yellow-300/70 text-yellow-200",
+    ctaText: "text-yellow-200",
+    footerText: "text-amber-100/75",
+  },
+  {
+    id: "lavender-dream",
+    label: "Royal Lavender",
+    swatch: "#4C1D95",
+    qrInk: "#1E1038",
+    cardBg: "bg-gradient-to-b from-[#1E1038] via-[#4C1D95] to-[#150A2B]",
+    border: "border-violet-300",
+    studioText: "text-violet-50",
+    cityPill: "bg-violet-300 text-violet-950",
+    phoneText: "text-violet-200",
+    qrRing: "border-purple-400",
+    ribbon: "bg-violet-50 border-violet-400 text-violet-950",
+    subRibbon: "bg-purple-950/90 border-violet-300/60 text-violet-100",
+    ctaText: "text-violet-200",
+    footerText: "text-violet-100/75",
+  },
+];
+
+const STANDEE_FRAMES = [
+  { id: "royal-double", label: "Royal Double", cardRadius: "rounded-[2rem]", innerClass: "rounded-[1.5rem] border border-[#FFD54F]/45" },
+  { id: "arch-crest", label: "Palace Arch", cardRadius: "rounded-t-[10rem] rounded-b-[2rem]", innerClass: "rounded-t-[9.2rem] rounded-b-[1.5rem] border-2 border-[#FFD54F]/50" },
+  { id: "minimal-editorial", label: "Minimal Luxury", cardRadius: "rounded-2xl", innerClass: "rounded-xl border border-white/25" },
+  { id: "diamond-corners", label: "Diamond Crest", cardRadius: "rounded-3xl", innerClass: "rounded-2xl border-2 border-dashed border-[#FFD54F]/45" },
+  { id: "velvet-glow", label: "Velvet Halo", cardRadius: "rounded-[2.8rem]", innerClass: "rounded-[2.3rem] border-2 border-dotted border-white/40" },
 ];
 
 function isMobileDevice() {
@@ -123,7 +234,9 @@ export default function WeddingControl() {
   const [qrUrl, setQrUrl] = useState("");
   const [qrLogoMode, setQrLogoMode] = useState("studio-logo");
   const [standeeTheme, setStandeeTheme] = useState("maharaja-maroon");
+  const [standeeFrame, setStandeeFrame] = useState("royal-double");
   const [coupleFontId, setCoupleFontId] = useState("royal-script");
+  const [showInstagramBadge, setShowInstagramBadge] = useState(true);
   const [standeeSubtitle, setStandeeSubtitle] = useState("");
   const [exportingPoster, setExportingPoster] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState("");
@@ -186,14 +299,16 @@ export default function WeddingControl() {
   }, [id]);
 
   useEffect(() => {
+    const themeObj = STANDEE_THEMES.find((t) => t.id === standeeTheme) || STANDEE_THEMES[0];
     generateBrandedQR(guestLink, 600, {
       mode: qrLogoMode,
       logoUrl: studio?.logoUrl || "",
       studioInitials: studio?.initials || "ST",
+      qrDarkColor: themeObj.qrInk || "#070B14",
     })
       .then(setQrUrl)
       .catch(console.error);
-  }, [id, guestLink, qrLogoMode, studio?.logoUrl, studio?.initials]);
+  }, [id, guestLink, qrLogoMode, standeeTheme, studio?.logoUrl, studio?.initials]);
 
   function flashCopy(label) {
     setCopiedMsg(label);
@@ -213,13 +328,16 @@ export default function WeddingControl() {
     setShowEditModal(true);
   }
 
+  const isProStudio = /pro|unlimited|paid|enterprise/i.test(studio?.plan || "");
+  const isTrialIdentityLocked = !isProStudio && !isTimedSessionValid("super_admin");
+
   async function handleSaveEditWedding(e) {
     e.preventDefault();
     if (!wedding || !editForm.title.trim()) return;
     const updated = await updateWedding(wedding.id, {
-      title: editForm.title.trim(),
-      date: editForm.date,
-      city: editForm.city.trim(),
+      title: isTrialIdentityLocked ? wedding.title : editForm.title.trim(),
+      date: isTrialIdentityLocked ? wedding.date : editForm.date,
+      city: isTrialIdentityLocked ? wedding.city : editForm.city.trim(),
       familyPin: editForm.familyPin.trim(),
       albumLimit: Number(editForm.albumLimit) || 0,
       watermarkEnabled: editForm.watermarkEnabled,
@@ -247,8 +365,10 @@ export default function WeddingControl() {
         studio,
         wedding,
         theme: standeeTheme,
+        frameStyle: standeeFrame,
         subtitle: standeeSubtitle,
         fontId: coupleFontId,
+        showInstagramBadge,
       });
       flashCopy("HD Royal Standee PNG Downloaded!");
     } catch (err) {
@@ -733,14 +853,17 @@ export default function WeddingControl() {
 
       <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 animate-fade-up">
         {/* TAB 1: ROYAL WEDDING QR STANDEE DESIGNER */}
-        {tab === "qr" && (
+        {tab === "qr" && (() => {
+          const activeFrame = STANDEE_FRAMES.find((fr) => fr.id === standeeFrame) || STANDEE_FRAMES[0];
+          const instaHandle = normalizeInstagramHandle(studio?.instagram);
+          return (
           <div className="grid grid-cols-1 gap-7 lg:grid-cols-12">
             <div className="lg:col-span-6 flex justify-center">
               <div
                 id="qr-standee-print"
-                className={`relative w-full max-w-[440px] overflow-hidden rounded-[2rem] border-4 p-6 text-center shadow-2xl ${activeTheme.cardBg} ${activeTheme.border}`}
+                className={`relative w-full max-w-[440px] overflow-hidden border-4 p-6 text-center shadow-2xl transition-all duration-300 ${activeFrame.cardRadius} ${activeTheme.cardBg} ${activeTheme.border}`}
               >
-                <div className="pointer-events-none absolute inset-2.5 rounded-[1.5rem] border border-[#FFD54F]/40" />
+                <div className={`pointer-events-none absolute inset-2.5 ${activeFrame.innerClass}`} />
 
                 <div className="relative z-10 flex flex-col items-center">
                   {studio?.logoUrl && (
@@ -774,8 +897,26 @@ export default function WeddingControl() {
                   </div>
                 )}
 
+                {showInstagramBadge && instaHandle && (
+                  <div className="relative z-10 mt-3.5 flex justify-center">
+                    <span className="inline-flex items-center gap-2 rounded-full border border-pink-400/60 bg-slate-950/75 px-4 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur-md">
+                      <span
+                        className="inline-flex h-5 w-5 items-center justify-center rounded-full"
+                        style={{ background: "linear-gradient(45deg,#FEDA75,#FA7E1E,#D62976,#962FBF,#4F5BD5)" }}
+                      >
+                        <svg viewBox="0 0 24 24" className="h-3 w-3 text-white" fill="none" stroke="currentColor" strokeWidth="2.4">
+                          <rect x="3" y="3" width="18" height="18" rx="5" />
+                          <circle cx="12" cy="12" r="4" />
+                          <circle cx="17.5" cy="6.5" r="1.2" fill="currentColor" stroke="none" />
+                        </svg>
+                      </span>
+                      Follow {instaHandle}
+                    </span>
+                  </div>
+                )}
+
                 <div
-                  className={`relative z-10 mt-6 rounded-full border-2 px-5 py-2.5 shadow-xl ${activeTheme.ribbon}`}
+                  className={`relative z-10 mt-5 rounded-full border-2 px-5 py-2.5 shadow-xl ${activeTheme.ribbon}`}
                 >
                   <p className={`${activeFont.cssClass} text-3xl leading-tight sm:text-4xl`}>
                     ♥ {wedding.title} ♥
@@ -801,47 +942,100 @@ export default function WeddingControl() {
 
             <div className="lg:col-span-6 space-y-5">
               <div className="glass-card rounded-3xl p-6 space-y-5">
-                <div className="flex items-center gap-2">
-                  <Palette className="h-5 w-5 text-[#FFD54F]" />
-                  <h3 className="text-lg font-bold text-white">Royal Standee Studio</h3>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Palette className="h-5 w-5 text-[#FFD54F]" />
+                    <h3 className="text-lg font-bold text-white">Royal Standee Studio</h3>
+                  </div>
+                  <span className="rounded-full bg-[#FBBF24]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#FBBF24]">
+                    9 Themes · 5 Frames · 10 Fonts
+                  </span>
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-400">Standee Theme</label>
+                  <label className="text-xs font-semibold text-slate-400">Standee Color Theme (9 Luxury Palettes)</label>
                   <div className="mt-2 grid grid-cols-3 gap-2">
                     {STANDEE_THEMES.map((t) => (
                       <button
                         key={t.id}
+                        type="button"
                         onClick={() => setStandeeTheme(t.id)}
-                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                        className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-[11px] font-bold transition ${
                           standeeTheme === t.id
                             ? "border-[#FFD54F] bg-[#FFD54F]/15 text-[#FFD54F]"
                             : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
                         }`}
                       >
-                        {t.label}
+                        <span
+                          className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/30"
+                          style={{ backgroundColor: t.swatch }}
+                        />
+                        <span className="truncate">{t.label}</span>
                       </button>
                     ))}
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-slate-400">QR Center Logo</label>
-                  <div className="mt-2 grid grid-cols-3 gap-2">
+                  <label className="text-xs font-semibold text-slate-400">Card Design & Frame Style (5 Styles)</label>
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    {STANDEE_FRAMES.map((fr) => (
+                      <button
+                        key={fr.id}
+                        type="button"
+                        onClick={() => setStandeeFrame(fr.id)}
+                        className={`rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                          standeeFrame === fr.id
+                            ? "border-[#38BDF8] bg-[#38BDF8]/15 text-[#7DD3FC]"
+                            : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        {fr.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-400">QR Center Logo</label>
+                    {instaHandle && (
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-pink-300">
+                        <input
+                          type="checkbox"
+                          checked={showInstagramBadge}
+                          onChange={(e) => setShowInstagramBadge(e.target.checked)}
+                          className="h-3.5 w-3.5 accent-pink-500"
+                        />
+                        Show {instaHandle} badge
+                      </label>
+                    )}
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {[
                       { id: "studio-logo", label: "Studio Logo" },
+                      { id: "instagram", label: instaHandle ? "Instagram Logo" : "Instagram Icon" },
                       { id: "studio-initials", label: `Studio (${studio?.initials || "ST"})` },
                       { id: "shadisnap", label: "ShadiSnap (SS)" },
                     ].map((opt) => (
                       <button
                         key={opt.id}
+                        type="button"
                         onClick={() => setQrLogoMode(opt.id)}
-                        className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
+                        className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-bold transition ${
                           qrLogoMode === opt.id
-                            ? "border-[#00E5FF] bg-[#00E5FF]/15 text-[#00E5FF]"
+                            ? opt.id === "instagram"
+                              ? "border-pink-400 bg-pink-500/20 text-pink-200"
+                              : "border-[#00E5FF] bg-[#00E5FF]/15 text-[#00E5FF]"
                             : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
                         }`}
                       >
+                        {opt.id === "instagram" && (
+                          <span
+                            className="inline-block h-3 w-3 rounded-full"
+                            style={{ background: "linear-gradient(45deg,#FEDA75,#D62976,#4F5BD5)" }}
+                          />
+                        )}
                         {opt.label}
                       </button>
                     ))}
@@ -850,12 +1044,13 @@ export default function WeddingControl() {
 
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
-                    <Type className="h-3.5 w-3.5 text-[#FFD54F]" /> Couple Name Style (6 Fonts)
+                    <Type className="h-3.5 w-3.5 text-[#FFD54F]" /> Couple Name Style (10 Luxury Fonts)
                   </label>
-                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <div className="mt-2 grid max-h-52 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
                     {COUPLE_FONTS.map((f) => (
                       <button
                         key={f.id}
+                        type="button"
                         onClick={() => setCoupleFontId(f.id)}
                         className={`rounded-xl border px-3 py-2 text-left transition ${
                           coupleFontId === f.id
@@ -971,7 +1166,8 @@ export default function WeddingControl() {
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB 2: TURBO PARALLEL BULK UPLOAD + GROUP AI SCAN */}
         {tab === "upload" && (
@@ -1498,13 +1694,24 @@ export default function WeddingControl() {
               </button>
             </div>
             <form onSubmit={handleSaveEditWedding} className="mt-5 space-y-4">
+              {isTrialIdentityLocked && (
+                <div className="rounded-2xl border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-3.5 py-2.5 text-[11px] font-semibold text-[#FDE68A]">
+                  Free Trial Security: Couple Name, Date & City lock hain. Pro Unlimited activate hone ke baad edit kar sakte hain.
+                </div>
+              )}
               <div>
-                <label className="text-xs font-semibold text-slate-300">Couple Name *</label>
+                <label className="flex items-center justify-between text-xs font-semibold text-slate-300">
+                  <span>Couple Name *</span>
+                  {isTrialIdentityLocked && <span className="text-[10px] text-[#FBBF24]">Locked</span>}
+                </label>
                 <input
                   required
+                  disabled={isTrialIdentityLocked}
                   value={editForm.title || ""}
                   onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
-                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
+                  className={`mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF] ${
+                    isTrialIdentityLocked ? "cursor-not-allowed opacity-55" : ""
+                  }`}
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -1512,17 +1719,23 @@ export default function WeddingControl() {
                   <label className="text-xs font-semibold text-slate-300">Event Date</label>
                   <input
                     type="date"
+                    disabled={isTrialIdentityLocked}
                     value={editForm.date || ""}
                     onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
-                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none"
+                    className={`mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none ${
+                      isTrialIdentityLocked ? "cursor-not-allowed opacity-55" : ""
+                    }`}
                   />
                 </div>
                 <div>
                   <label className="text-xs font-semibold text-slate-300">City</label>
                   <input
+                    disabled={isTrialIdentityLocked}
                     value={editForm.city || ""}
                     onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
-                    className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none"
+                    className={`mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none ${
+                      isTrialIdentityLocked ? "cursor-not-allowed opacity-55" : ""
+                    }`}
                   />
                 </div>
               </div>

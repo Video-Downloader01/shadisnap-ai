@@ -1,7 +1,8 @@
 import QRCode from "qrcode";
 // Memory-Safe Browser HD Compression (Blob + DataURL), 1-Click AI Light/Exposure Auto-Fix,
 // Classy Studio Signature Watermark, Lightroom Filter Copy, Windows .BAT Auto-Sort Generator,
-// 3-Mode Branded QR (Studio Logo / Studio Initials / ShadiSnap SS) & 6-Font 1200x1800 Royal Standee PNG
+// 4-Mode Branded QR (Studio Logo / Instagram Gradient Icon / Studio Initials / ShadiSnap SS)
+// & 9-Theme × 5-Frame × 10-Font 1200x1800 Royal Standee PNG
 
 export const COUPLE_FONTS = [
   { id: "royal-script", label: "Royal Cursive", cssClass: "font-royal-script", canvasFont: '"Great Vibes", cursive', scale: 1.0 },
@@ -10,7 +11,19 @@ export const COUPLE_FONTS = [
   { id: "royal-crown", label: "Maharaja Crown", cssClass: "font-royal-crown", canvasFont: '"Cinzel Decorative", serif', scale: 0.62 },
   { id: "royal-serif", label: "Editorial Luxury", cssClass: "font-royal-serif", canvasFont: '"Playfair Display", serif', scale: 0.72 },
   { id: "royal-signature", label: "Signature Minimal", cssClass: "font-royal-signature", canvasFont: '"Sacramento", cursive', scale: 1.05 },
+  { id: "royal-parisienne", label: "Parisian Silk", cssClass: "font-royal-parisienne", canvasFont: '"Parisienne", cursive', scale: 0.94 },
+  { id: "royal-pinyon", label: "Palace Calligrapher", cssClass: "font-royal-pinyon", canvasFont: '"Pinyon Script", cursive', scale: 1.02 },
+  { id: "royal-tangerine", label: "Tall Vintage", cssClass: "font-royal-tangerine", canvasFont: '"Tangerine", cursive', scale: 1.24 },
+  { id: "royal-cormorant", label: "Vogue Italic", cssClass: "font-royal-cormorant", canvasFont: 'italic 700 "Cormorant Garamond", Georgia, serif', scale: 0.84 },
 ];
+
+export function normalizeInstagramHandle(raw = "") {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned) return "";
+  const match = cleaned.match(/instagram\.com\/([^/?#]+)/i);
+  const handle = (match ? match[1] : cleaned).replace(/^@+/, "").replace(/\/+$/, "").trim();
+  return handle ? `@${handle}` : "";
+}
 
 // Memory-Safe Binary Blob Compressor (Uses URL.createObjectURL + immediate revoke + canvas teardown)
 // Prevents Android/iPhone Chrome OOM freezes when uploading 50-900+ photos!
@@ -132,6 +145,45 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+// Crisp Vector Instagram Gradient Camera Badge (Zero pixelation at any size)
+function drawInstagramBadge(ctx, cx, cy, radius) {
+  ctx.save();
+  const grad = ctx.createLinearGradient(cx - radius, cy + radius, cx + radius, cy - radius);
+  grad.addColorStop(0, "#FEDA75");
+  grad.addColorStop(0.25, "#FA7E1E");
+  grad.addColorStop(0.55, "#D62976");
+  grad.addColorStop(0.8, "#962FBF");
+  grad.addColorStop(1, "#4F5BD5");
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  const boxSize = radius * 1.12;
+  const boxX = cx - boxSize / 2;
+  const boxY = cy - boxSize / 2;
+  const cornerR = boxSize * 0.28;
+  const strokeW = Math.max(2.2, radius * 0.11);
+
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.lineWidth = strokeW;
+  drawRoundedRect(ctx, boxX, boxY, boxSize, boxSize, cornerR);
+  ctx.stroke();
+
+  // Inner camera lens circle
+  ctx.beginPath();
+  ctx.arc(cx, cy, boxSize * 0.24, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Top-right flash dot
+  ctx.beginPath();
+  ctx.arc(boxX + boxSize * 0.76, boxY + boxSize * 0.24, Math.max(1.8, radius * 0.075), 0, Math.PI * 2);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fill();
+  ctx.restore();
+}
+
 // Classy Studio-Grade Corner Signature Watermark (NEVER covers faces!)
 export async function applyStudioWatermark(dataUrl, studioName, studioLogoUrl = "") {
   const [img, logo] = await Promise.all([loadImageSafe(dataUrl), loadImageSafe(studioLogoUrl)]);
@@ -245,13 +297,13 @@ export function downloadWindowsSortBat(weddingTitle, selectedPhotos, editPhotos)
 export async function generateBrandedQR(
   url,
   size = 600,
-  { mode = "studio-logo", logoUrl = "", studioInitials = "ST" } = {}
+  { mode = "studio-logo", logoUrl = "", studioInitials = "ST", qrDarkColor = "#070B14" } = {}
 ) {
   const baseQr = await QRCode.toDataURL(url, {
     width: size,
     margin: 2,
     errorCorrectionLevel: "H",
-    color: { dark: "#070B14", light: "#FFFFFF" },
+    color: { dark: qrDarkColor || "#070B14", light: "#FFFFFF" },
   });
 
   const shouldUsePhotoLogo = mode === "studio-logo" && Boolean(logoUrl);
@@ -268,8 +320,8 @@ export async function generateBrandedQR(
 
   const cx = size / 2;
   const cy = size / 2;
-  const outerR = Math.round(size * 0.148);
-  const innerR = Math.round(size * 0.124);
+  const outerR = Math.round(size * 0.146);
+  const innerR = Math.round(size * 0.122);
 
   ctx.save();
   ctx.beginPath();
@@ -277,7 +329,10 @@ export async function generateBrandedQR(
   ctx.fillStyle = "#FFFFFF";
   ctx.fill();
 
-  if (studioLogo) {
+  if (mode === "instagram") {
+    drawInstagramBadge(ctx, cx, cy, innerR);
+    ctx.restore();
+  } else if (studioLogo) {
     ctx.beginPath();
     ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
     ctx.clip();
@@ -306,9 +361,9 @@ export async function generateBrandedQR(
     ctx.fill();
 
     const strokeGrad = ctx.createLinearGradient(cx - innerR, cy - innerR, cx + innerR, cy + innerR);
-    strokeGrad.addColorStop(0, "#00E5FF");
-    strokeGrad.addColorStop(0.5, "#FFD54F");
-    strokeGrad.addColorStop(1, "#F59E0B");
+    strokeGrad.addColorStop(0, "#38BDF8");
+    strokeGrad.addColorStop(0.5, "#FBBF24");
+    strokeGrad.addColorStop(1, "#F472B6");
     ctx.lineWidth = Math.max(4, Math.round(size * 0.009));
     ctx.strokeStyle = strokeGrad;
     ctx.stroke();
@@ -333,8 +388,10 @@ export async function downloadLuxuryStandeePNG({
   studio,
   wedding,
   theme = "maharaja-maroon",
+  frameStyle = "royal-double",
   subtitle = "",
   fontId = "royal-script",
+  showInstagramBadge = true,
 }) {
   if (document.fonts && document.fonts.ready) {
     try {
@@ -373,16 +430,16 @@ export async function downloadLuxuryStandeePNG({
       bgTop: "#050A16",
       bgMid: "#0E1A35",
       bgBot: "#070B14",
-      accent: "#FFD54F",
+      accent: "#FBBF24",
       studioText: "#FFFFFF",
-      cityBg: "#00E5FF",
+      cityBg: "#38BDF8",
       cityText: "#050A16",
       ribbonBg: "#0F172A",
-      ribbonBorder: "#FFD54F",
-      coupleText: "#FFD54F",
+      ribbonBorder: "#FBBF24",
+      coupleText: "#FBBF24",
       subBg: "#1E293B",
       subText: "#E2E8F0",
-      qrBorder: "#FFD54F",
+      qrBorder: "#FBBF24",
       footerText: "rgba(148, 163, 184, 0.85)",
     },
     "ivory-floral": {
@@ -401,6 +458,102 @@ export async function downloadLuxuryStandeePNG({
       qrBorder: "#D97706",
       footerText: "rgba(69, 10, 10, 0.65)",
     },
+    "emerald-rajwada": {
+      bgTop: "#031A15",
+      bgMid: "#064E3B",
+      bgBot: "#021410",
+      accent: "#FCD34D",
+      studioText: "#ECFDF5",
+      cityBg: "#FCD34D",
+      cityText: "#031A15",
+      ribbonBg: "#FFFBEB",
+      ribbonBorder: "#D97706",
+      coupleText: "#065F46",
+      subBg: "#065F46",
+      subText: "#FEF3C7",
+      qrBorder: "#F59E0B",
+      footerText: "rgba(209, 250, 229, 0.72)",
+    },
+    "rose-velvet": {
+      bgTop: "#290B1A",
+      bgMid: "#6D1B44",
+      bgBot: "#1C0712",
+      accent: "#FBCFE8",
+      studioText: "#FFF1F2",
+      cityBg: "#F472B6",
+      cityText: "#290B1A",
+      ribbonBg: "#FFF1F2",
+      ribbonBorder: "#F472B6",
+      coupleText: "#831843",
+      subBg: "#831843",
+      subText: "#FCE7F3",
+      qrBorder: "#F472B6",
+      footerText: "rgba(252, 231, 243, 0.74)",
+    },
+    "peacock-teal": {
+      bgTop: "#041B26",
+      bgMid: "#0B4F6C",
+      bgBot: "#03121A",
+      accent: "#FDE68A",
+      studioText: "#F0FDFA",
+      cityBg: "#2DD4BF",
+      cityText: "#042F2E",
+      ribbonBg: "#F0FDFA",
+      ribbonBorder: "#14B8A6",
+      coupleText: "#0F4C5C",
+      subBg: "#134E4A",
+      subText: "#CCFBF1",
+      qrBorder: "#2DD4BF",
+      footerText: "rgba(204, 251, 241, 0.72)",
+    },
+    "obsidian-noir": {
+      bgTop: "#09090B",
+      bgMid: "#18181B",
+      bgBot: "#050507",
+      accent: "#E4E4E7",
+      studioText: "#FAFAFA",
+      cityBg: "#F4F4F5",
+      cityText: "#09090B",
+      ribbonBg: "#18181B",
+      ribbonBorder: "#A1A1AA",
+      coupleText: "#FAFAFA",
+      subBg: "#27272A",
+      subText: "#E4E4E7",
+      qrBorder: "#D4D4D8",
+      footerText: "rgba(161, 161, 170, 0.8)",
+    },
+    "saffron-haldi": {
+      bgTop: "#451A03",
+      bgMid: "#B45309",
+      bgBot: "#451A03",
+      accent: "#FEF08A",
+      studioText: "#FFFBEB",
+      cityBg: "#7C2D12",
+      cityText: "#FEF3C7",
+      ribbonBg: "#FFFBEB",
+      ribbonBorder: "#F59E0B",
+      coupleText: "#7C2D12",
+      subBg: "#78350F",
+      subText: "#FEF08A",
+      qrBorder: "#FACC15",
+      footerText: "rgba(254, 243, 199, 0.76)",
+    },
+    "lavender-dream": {
+      bgTop: "#1E1038",
+      bgMid: "#4C1D95",
+      bgBot: "#150A2B",
+      accent: "#DDD6FE",
+      studioText: "#F5F3FF",
+      cityBg: "#C4B5FD",
+      cityText: "#1E1038",
+      ribbonBg: "#F5F3FF",
+      ribbonBorder: "#A78BFA",
+      coupleText: "#4C1D95",
+      subBg: "#3B0764",
+      subText: "#EDE9FE",
+      qrBorder: "#C084FC",
+      footerText: "rgba(237, 233, 254, 0.72)",
+    },
   };
 
   const p = PALETTES[theme] || PALETTES["maharaja-maroon"];
@@ -413,35 +566,95 @@ export async function downloadLuxuryStandeePNG({
   ctx.fillRect(0, 0, W, H);
 
   const glow1 = ctx.createRadialGradient(W * 0.2, H * 0.16, 20, W * 0.2, H * 0.16, 420);
-  glow1.addColorStop(0, "rgba(255, 213, 79, 0.24)");
+  glow1.addColorStop(0, "rgba(255, 213, 79, 0.22)");
   glow1.addColorStop(1, "rgba(255, 213, 79, 0)");
   ctx.fillStyle = glow1;
   ctx.fillRect(0, 0, W, H);
 
   const glow2 = ctx.createRadialGradient(W * 0.82, H * 0.78, 20, W * 0.82, H * 0.78, 460);
-  glow2.addColorStop(0, "rgba(0, 229, 255, 0.16)");
-  glow2.addColorStop(1, "rgba(0, 229, 255, 0)");
+  glow2.addColorStop(0, "rgba(56, 189, 248, 0.14)");
+  glow2.addColorStop(1, "rgba(56, 189, 248, 0)");
   ctx.fillStyle = glow2;
   ctx.fillRect(0, 0, W, H);
 
-  ctx.strokeStyle = p.accent;
-  ctx.lineWidth = 8;
-  drawRoundedRect(ctx, 36, 36, W - 72, H - 72, 42);
-  ctx.stroke();
+  // Frame Styles
+  if (frameStyle === "minimal-editorial") {
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, 42, 42, W - 84, H - 84, 18);
+    ctx.stroke();
+  } else if (frameStyle === "arch-crest") {
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(46, H - 46);
+    ctx.lineTo(46, 360);
+    ctx.arc(W / 2, 360, W / 2 - 46, Math.PI, 0, false);
+    ctx.lineTo(W - 46, H - 46);
+    ctx.closePath();
+    ctx.stroke();
 
-  ctx.strokeStyle = "rgba(255, 213, 79, 0.45)";
-  ctx.lineWidth = 2.5;
-  drawRoundedRect(ctx, 56, 56, W - 112, H - 112, 32);
-  ctx.stroke();
+    ctx.strokeStyle = "rgba(255, 213, 79, 0.45)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(68, H - 68);
+    ctx.lineTo(68, 365);
+    ctx.arc(W / 2, 365, W / 2 - 68, Math.PI, 0, false);
+    ctx.lineTo(W - 68, H - 68);
+    ctx.closePath();
+    ctx.stroke();
+  } else if (frameStyle === "diamond-corners") {
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 6;
+    drawRoundedRect(ctx, 44, 44, W - 88, H - 88, 28);
+    ctx.stroke();
+    // Draw 4 ornamental diamonds in corners
+    const corners = [
+      [44, 44],
+      [W - 44, 44],
+      [44, H - 44],
+      [W - 44, H - 44],
+    ];
+    ctx.fillStyle = p.accent;
+    for (const [cx0, cy0] of corners) {
+      ctx.save();
+      ctx.translate(cx0, cy0);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-16, -16, 32, 32);
+      ctx.restore();
+    }
+  } else if (frameStyle === "velvet-glow") {
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 10;
+    drawRoundedRect(ctx, 32, 32, W - 64, H - 64, 64);
+    ctx.stroke();
+    ctx.setLineDash([14, 10]);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, 58, 58, W - 116, H - 116, 50);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    // royal-double (default)
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 8;
+    drawRoundedRect(ctx, 36, 36, W - 72, H - 72, 42);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(255, 213, 79, 0.45)";
+    ctx.lineWidth = 2.5;
+    drawRoundedRect(ctx, 56, 56, W - 112, H - 112, 32);
+    ctx.stroke();
+  }
 
   const [qrImg, studioLogo] = await Promise.all([
     loadImageSafe(qrUrl),
     loadImageSafe(studio?.logoUrl),
   ]);
 
-  let topY = 135;
+  let topY = 128;
   if (studioLogo) {
-    const r = 64;
+    const r = 60;
     ctx.save();
     ctx.beginPath();
     ctx.arc(W / 2, topY + r, r, 0, Math.PI * 2);
@@ -462,40 +675,41 @@ export async function downloadLuxuryStandeePNG({
     ctx.lineWidth = 5;
     ctx.strokeStyle = p.accent;
     ctx.stroke();
-    topY += 155;
+    topY += 146;
   } else {
     topY += 20;
   }
 
   ctx.fillStyle = p.studioText;
-  ctx.font = `800 72px "Playfair Display", Georgia, serif`;
+  ctx.font = `800 68px "Playfair Display", Georgia, serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(studio?.name || "ShadiSnap Studio", W / 2, topY + 26);
+  ctx.fillText(studio?.name || "ShadiSnap Studio", W / 2, topY + 24);
 
   const cityLabel = (studio?.city || wedding?.city || "India").toUpperCase();
-  ctx.font = `800 30px Inter, sans-serif`;
-  const cityW = Math.max(260, ctx.measureText(cityLabel).width + 90);
-  drawRoundedRect(ctx, W / 2 - cityW / 2, topY + 76, cityW, 56, 28);
+  ctx.font = `800 28px Inter, sans-serif`;
+  const cityW = Math.max(250, ctx.measureText(cityLabel).width + 84);
+  drawRoundedRect(ctx, W / 2 - cityW / 2, topY + 72, cityW, 52, 26);
   ctx.fillStyle = p.cityBg;
   ctx.fill();
   ctx.fillStyle = p.cityText;
-  ctx.fillText(cityLabel, W / 2, topY + 105);
+  ctx.fillText(cityLabel, W / 2, topY + 99);
 
   const phoneClean = (studio?.whatsapp || "").replace(/\D/g, "");
-  const phoneDisplay = phoneClean ? `Cont. No. +${phoneClean}` : studio?.instagram || "AI Wedding Gallery";
+  const instaHandle = normalizeInstagramHandle(studio?.instagram);
+  const phoneDisplay = phoneClean ? `Cont. No. +${phoneClean}` : instaHandle || "AI Wedding Gallery";
   ctx.fillStyle = p.accent;
-  ctx.font = `700 34px Inter, sans-serif`;
-  ctx.fillText(phoneDisplay, W / 2, topY + 170);
+  ctx.font = `700 32px Inter, sans-serif`;
+  ctx.fillText(phoneDisplay, W / 2, topY + 158);
 
-  const qrCardSize = 620;
+  const qrCardSize = 600;
   const qrCardX = (W - qrCardSize) / 2;
-  const qrCardY = topY + 220;
+  const qrCardY = topY + 198;
 
   ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.45)";
-  ctx.shadowBlur = 40;
-  ctx.shadowOffsetY = 16;
+  ctx.shadowColor = "rgba(0,0,0,0.42)";
+  ctx.shadowBlur = 36;
+  ctx.shadowOffsetY = 14;
   drawRoundedRect(ctx, qrCardX, qrCardY, qrCardSize, qrCardSize, 44);
   ctx.fillStyle = "#FFFFFF";
   ctx.fill();
@@ -507,43 +721,73 @@ export async function downloadLuxuryStandeePNG({
   ctx.stroke();
 
   if (qrImg) {
-    const pad = 34;
+    const pad = 32;
     ctx.drawImage(qrImg, qrCardX + pad, qrCardY + pad, qrCardSize - pad * 2, qrCardSize - pad * 2);
   }
 
-  const ribbonY = qrCardY + qrCardSize + 58;
+  let nextY = qrCardY + qrCardSize + 36;
+
+  // Classy Instagram Handle Pill if studio added Instagram
+  if (showInstagramBadge && instaHandle) {
+    ctx.font = `700 30px Inter, sans-serif`;
+    const handleText = `Follow ${instaHandle}`;
+    const textW = ctx.measureText(handleText).width;
+    const pillH = 60;
+    const iconR = 20;
+    const pillW = textW + iconR * 2 + 76;
+    const pillX = (W - pillW) / 2;
+
+    drawRoundedRect(ctx, pillX, nextY, pillW, pillH, pillH / 2);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "rgba(244, 114, 182, 0.75)";
+    ctx.stroke();
+
+    drawInstagramBadge(ctx, pillX + 34, nextY + pillH / 2, iconR);
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(handleText, pillX + 68, nextY + pillH / 2 + 1);
+    ctx.textAlign = "center";
+    nextY += pillH + 26;
+  } else {
+    nextY += 16;
+  }
+
   const ribbonW = 1020;
-  const ribbonH = 148;
+  const ribbonH = 142;
   const ribbonX = (W - ribbonW) / 2;
 
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,0.35)";
   ctx.shadowBlur = 24;
-  drawRoundedRect(ctx, ribbonX, ribbonY, ribbonW, ribbonH, 74);
+  drawRoundedRect(ctx, ribbonX, nextY, ribbonW, ribbonH, 71);
   ctx.fillStyle = p.ribbonBg;
   ctx.fill();
   ctx.restore();
 
   ctx.lineWidth = 6;
   ctx.strokeStyle = p.ribbonBorder;
-  drawRoundedRect(ctx, ribbonX, ribbonY, ribbonW, ribbonH, 74);
+  drawRoundedRect(ctx, ribbonX, nextY, ribbonW, ribbonH, 71);
   ctx.stroke();
 
   const coupleText = `♥  ${wedding?.title || "Rahul weds Anjali"}  ♥`;
   ctx.fillStyle = p.coupleText;
-  let scriptSize = Math.round(86 * fontSpec.scale);
+  let scriptSize = Math.round(84 * fontSpec.scale);
   ctx.font = `700 ${scriptSize}px ${fontSpec.canvasFont}`;
-  while (ctx.measureText(coupleText).width > ribbonW - 96 && scriptSize > 38) {
+  while (ctx.measureText(coupleText).width > ribbonW - 96 && scriptSize > 36) {
     scriptSize -= 4;
     ctx.font = `700 ${scriptSize}px ${fontSpec.canvasFont}`;
   }
-  ctx.fillText(coupleText, W / 2, ribbonY + ribbonH / 2 + 6);
+  ctx.fillText(coupleText, W / 2, nextY + ribbonH / 2 + 6);
 
-  const subY = ribbonY + ribbonH + 28;
+  const subY = nextY + ribbonH + 24;
   const subW = 820;
-  const subH = 82;
+  const subH = 76;
   const subX = (W - subW) / 2;
-  drawRoundedRect(ctx, subX, subY, subW, subH, 41);
+  drawRoundedRect(ctx, subX, subY, subW, subH, 38);
   ctx.fillStyle = p.subBg;
   ctx.fill();
   ctx.lineWidth = 3;
@@ -554,16 +798,16 @@ export async function downloadLuxuryStandeePNG({
     subtitle?.trim() ||
     `Wedding Memories • ${wedding?.date || ""} • ${wedding?.city || ""}`.replace(/•\s*$/, "");
   ctx.fillStyle = p.subText;
-  ctx.font = `700 32px "Playfair Display", Georgia, serif`;
+  ctx.font = `700 30px "Playfair Display", Georgia, serif`;
   ctx.fillText(subText, W / 2, subY + subH / 2 + 2);
 
   ctx.fillStyle = p.accent;
-  ctx.font = `800 32px Inter, sans-serif`;
-  ctx.fillText("SCAN QR  •  TAKE 1 SELFIE  •  GET YOUR HD PHOTOS", W / 2, H - 142);
+  ctx.font = `800 30px Inter, sans-serif`;
+  ctx.fillText("SCAN QR  •  TAKE 1 SELFIE  •  GET YOUR HD PHOTOS", W / 2, H - 134);
 
   ctx.fillStyle = p.footerText;
   ctx.font = `600 24px Inter, sans-serif`;
-  ctx.fillText("Powered by ShadiSnap AI", W / 2, H - 92);
+  ctx.fillText("Powered by ShadiSnap AI", W / 2, H - 86);
 
   const pngUrl = canvas.toDataURL("image/png");
   canvas.width = 0;
