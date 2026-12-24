@@ -23,7 +23,9 @@ import {
   addLead,
   markLeadBookingEnquiry,
   matchPhotosInCloud,
+  getLeadByToken,
 } from "../lib/db";
+import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import { isCloudEnabled } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie } from "../lib/faceEngine";
 import { applyStudioWatermark } from "../lib/imageTools";
@@ -57,6 +59,7 @@ export default function GuestPortal() {
   const [matchedPhotos, setMatchedPhotos] = useState([]);
   const [currentLead, setCurrentLead] = useState(null);
   const [zipLoading, setZipLoading] = useState(false);
+  const [pageLoading, setPageLoading] = useState(true);
 
   // Family Master PIN state
   const [pinInput, setPinInput] = useState("");
@@ -71,15 +74,23 @@ export default function GuestPortal() {
   const selfieFileRef = useRef(null);
 
   async function refresh() {
-    const [wList, pList] = await Promise.all([
-      getWeddings(),
-      getPhotosByWedding(weddingId),
-    ]);
+    setPageLoading(true);
+    const [wList, pList] = await Promise.all([getWeddings(), getPhotosByWedding(weddingId)]);
     const found = wList.find((w) => w.id === weddingId) || null;
     const st = await getStudioById(found?.studioId);
-    setStudio(st);
-    setWedding(found);
-    setAllPhotos(pList);
+    setStudio(st); setWedding(found); setAllPhotos(pList);
+    const guestToken = searchParams.get("guest");
+    if (guestToken && found) {
+      const lead = await getLeadByToken(guestToken);
+      if (lead) {
+        setCurrentLead(lead); setGuestName(lead.name || ""); setGuestPhone(lead.whatsapp || "");
+        if (lead.selfieDescriptor) {
+          const matches = isCloudEnabled ? (await matchPhotosInCloud(weddingId, lead.selfieDescriptor, 0.56)) || [] : matchPhotosBySelfie(lead.selfieDescriptor, pList, 0.56);
+          setMatchedPhotos(matches); setMode("guest-gallery");
+        }
+      }
+    }
+    setPageLoading(false);
   }
 
   useEffect(() => {
@@ -157,6 +168,7 @@ export default function GuestPortal() {
       name: guestName.trim(),
       whatsapp: guestPhone.trim(),
       matchedCount: matches.length,
+      selfieDescriptor: res.descriptor,
     });
     setCurrentLead(lead);
     setMatchedPhotos(matches);
@@ -254,6 +266,7 @@ export default function GuestPortal() {
     refresh();
   }
 
+  if (pageLoading) return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Loading Wedding Gallery..." />;
   if (!wedding) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6 text-center text-slate-300">

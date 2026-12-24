@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import QRCode from "qrcode";
 import {
   ArrowLeft,
   QrCode,
@@ -29,6 +28,7 @@ import {
   updatePhoto,
   hardDeletePhoto,
   clearWeddingPhotosOnly,
+  recomputeAllGuestMatches,
   getLeads,
 } from "../lib/db";
 import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
@@ -38,6 +38,7 @@ import {
   autoEnhancePhoto,
   buildLightroomFilterString,
   downloadWindowsSortBat,
+  generateBrandedQR,
 } from "../lib/imageTools";
 
 export default function WeddingControl() {
@@ -79,9 +80,7 @@ export default function WeddingControl() {
 
   useEffect(() => {
     refresh();
-    QRCode.toDataURL(guestLink, { width: 520, margin: 2, color: { dark: "#070B14", light: "#FFFFFF" } })
-      .then(setQrUrl)
-      .catch(console.error);
+    generateBrandedQR(guestLink, 540).then(setQrUrl).catch(console.error);
   }, [id]);
 
   function flashCopy(label) {
@@ -131,7 +130,9 @@ export default function WeddingControl() {
       } catch (err) { console.error("Upload failed for", file.name, err); }
     }
 
-    setUploadState({ running: false, done: files.length, total: files.length, status: "All photos HD Compressed & AI Indexed!" });
+    setUploadState((prev) => ({ ...prev, status: "Auto-Matching all registered guest selfies..." }));
+    await recomputeAllGuestMatches(id, 0.56);
+    setUploadState({ running: false, done: files.length, total: files.length, status: "All photos Uploaded & All Registered Guests Matched!" });
     e.target.value = "";
     refresh();
   }
@@ -699,7 +700,7 @@ export default function WeddingControl() {
                 Bina WhatsApp API ke — har guest ke naam ke aage green button dabate hi ready message ke sath WhatsApp khul jayega!
                 </p>
               </div>
-              {leads.length > 0 && (
+              {leads.length > 0 && (<div className="flex flex-wrap items-center gap-2"><button onClick={async () => { flashCopy("Matching all saved selfies..."); await recomputeAllGuestMatches(wedding.id, 0.56); flashCopy("All Registered Guests Matched!"); refresh(); }} className="flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2 text-xs font-extrabold text-[#070B14] hover:bg-amber-300"><Sparkles className="h-4 w-4" /> Auto-Match All Selfies</button>
                 <button
                   onClick={() => {
                     const rows = [
@@ -724,9 +725,7 @@ export default function WeddingControl() {
                   className="flex items-center gap-2 rounded-xl border border-[#00E5FF]/40 bg-[#00E5FF]/10 px-4 py-2 text-xs font-bold text-[#00E5FF] hover:bg-[#00E5FF]/20"
                 >
                   <Download className="h-4 w-4" />
-                  Export Excel / CSV
-                </button>
-              )}
+                  Export Excel / CSV</button></div>)}
             </div>
             {leads.length === 0 ? (
               <div className="p-12 text-center text-sm text-slate-400">
@@ -736,9 +735,8 @@ export default function WeddingControl() {
               <div className="divide-y divide-slate-800">
                 {leads.map((lead) => {
                   const waNum = (lead.whatsapp || "").replace(/\D/g, "");
-                  const waText = encodeURIComponent(
-                    `Namaste ${lead.name} ji! ${wedding.title} ki aapki ${lead.matchedCount} HD photos ready hain. Yahan dekhein & download karein: ${guestLink} — ${studio?.name}`
-                  );
+                  const personalLink = lead.token ? `${guestLink}?guest=${lead.token}` : guestLink;
+                  const waText = encodeURIComponent(`Namaste ${lead.name} ji! ${wedding.title} ki aapki ${lead.matchedCount} HD photos ready hain. Is private link par click karein aur seedha download karein: ${personalLink} — ${studio?.name}`);
                   return (
                     <div
                       key={lead.id}

@@ -75,7 +75,7 @@ export const DEFAULT_WEDDINGS = [
     city: "Hisar",
     familyPin: "4582",
     watermarkEnabled: true,
-    albumLimit: 250,
+    albumLimit: 0,
     expiresAt: Date.now() + 86400000 * 30,
     createdAt: Date.now() - 86400000 * 2,
   },
@@ -152,6 +152,7 @@ function mapLeadRow(r) {
     matchedCount: r.matched_count || 0,
     enquiredBooking: Boolean(r.enquired_booking),
     token: r.token || "",
+    selfieDescriptor: typeof r.selfie_embedding === "string" ? JSON.parse(r.selfie_embedding) : Array.isArray(r.selfie_embedding) ? r.selfie_embedding : null,
     createdAt: Number(r.created_at) || Date.now(),
   };
 }
@@ -314,7 +315,7 @@ export async function createWedding(data, studioId = DEFAULT_STUDIOS[0].id) {
     city: data.city?.trim() || "Hisar",
     familyPin: (data.familyPin || "4582").trim(),
     watermarkEnabled: data.watermarkEnabled ?? true,
-    albumLimit: Number(data.albumLimit) || 250,
+    albumLimit: Number(data.albumLimit) || 0,
     expiresAt: Date.now() + 86400000 * 30,
     createdAt: Date.now(),
   };
@@ -552,29 +553,45 @@ export async function getLeads(weddingId = null, studioId = null) {
   return all;
 }
 
+function generateSecureToken() {
+  const bytes = new Uint8Array(12);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (let i = 0; i < 12; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return "g_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export async function addLead(lead) {
-  const token = `${(lead.name || "guest").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8)}-${Math.random().toString(36).slice(2, 7)}`;
-  const item = {
-    id: `lead_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    token,
-    createdAt: Date.now(),
-    enquiredBooking: false,
-    ...lead,
-  };
+  const token = generateSecureToken();
+  const item = { id: `lead_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, token, createdAt: Date.now(), enquiredBooking: false, ...lead };
   if (isCloudEnabled) {
-    await supabase.from("guest_leads").insert({
-      id: item.id,
-      wedding_id: item.weddingId,
-      studio_id: item.studioId || "",
-      name: item.name,
-      whatsapp: item.whatsapp || "",
-      matched_count: item.matchedCount || 0,
-      enquired_booking: false,
-      token: item.token,
-      created_at: item.createdAt,
-    });
+    const payload = { id: item.id, wedding_id: item.weddingId, studio_id: item.studioId || "", name: item.name, whatsapp: item.whatsapp || "", matched_count: item.matchedCount || 0, enquired_booking: false, token: item.token, created_at: item.createdAt };
+    if (Array.isArray(lead.selfieDescriptor) && lead.selfieDescriptor.length === 128) payload.selfie_embedding = `[${lead.selfieDescriptor.join(",")}]`;
+    await supabase.from("guest_leads").insert(payload);
     return item;
   }
+  const all = await kvGet("guest_leads", []);
+  await kvSet("guest_leads", [item, ...all]);
+  return item;
+}
+
+export async function getLeadByToken(token) {
+  if (!token) return null;
+  if (isCloudEnabled) {
+    const { data } = await supabase.from("guest_leads").select("*").eq("token", token).maybeSingle();
+    return mapLeadRow(data);
+  }
+  const all = await kvGet("guest_leads", []);
+  return all.find((l) => l.token === token) || null;
+}
+
+export async function recomputeAllGuestMatches(weddingId, threshold = 0.56) {
+  if (isCloudEnabled) {
+    const { data, error } = await supabase.rpc("recompute_all_guest_matches", { p_wedding_id: weddingId, p_threshold: threshold });
+    if (error) console.error("recompute_all_guest_matches error:", error);
+    return data || 0;
+  }
+  return 0;
+}
   const all = await kvGet("guest_leads", []);
   await kvSet("guest_leads", [item, ...all]);
   return item;

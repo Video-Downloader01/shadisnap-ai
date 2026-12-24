@@ -52,7 +52,7 @@ export default function StudioHome() {
     date: new Date().toISOString().slice(0, 10),
     city: "Hisar",
     familyPin: "4582",
-    albumLimit: 250,
+    albumLimit: "",
     watermarkEnabled: true,
   });
 
@@ -118,7 +118,7 @@ export default function StudioHome() {
       date: new Date().toISOString().slice(0, 10),
       city: studio?.city?.split(",")[0] || "Hisar",
       familyPin: String(Math.floor(1000 + Math.random() * 9000)),
-      albumLimit: 250,
+      albumLimit: "",
       watermarkEnabled: true,
     });
     navigate(`/s/${studio.id}/wedding/${created.id}`);
@@ -420,9 +420,10 @@ export default function StudioHome() {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-300">Album Photo Limit</label>
+                  <label className="text-xs font-semibold text-slate-300">Album Limit (Optional — Blank = Unlimited)</label>
                   <input
                     type="number"
+                    placeholder="Unlimited"
                     value={newForm.albumLimit}
                     onChange={(e) => setNewForm({ ...newForm, albumLimit: e.target.value })}
                     className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"

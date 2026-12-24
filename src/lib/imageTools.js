@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 // Browser HD Compression, 1-Click AI Light/Exposure Auto-Fix, Watermark Export,
 // Lightroom Filter Copy, and Windows .BAT Auto-Sort Generator
 
@@ -133,4 +134,39 @@ export function downloadWindowsSortBat(weddingTitle, selectedPhotos, editPhotos)
   a.download = `Sort_${safeName}_ShadiSnap.bat`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+
+export async function generateBrandedQR(url, size = 540) {
+  const baseQr = await QRCode.toDataURL(url, {
+    width: size, margin: 2, errorCorrectionLevel: "H",
+    color: { dark: "#070B14", light: "#FFFFFF" },
+  });
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = size; canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, size, size);
+      const box = Math.round(size * 0.24), pad = Math.round(size * 0.02), outer = box + pad * 2;
+      const ox = Math.round((size - outer) / 2), oy = Math.round((size - outer) / 2);
+      const rr = (x, y, w, h, r) => {
+        ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+      };
+      ctx.fillStyle = "#FFFFFF"; rr(ox, oy, outer, outer, 22); ctx.fill();
+      const bx = ox + pad, by = oy + pad;
+      const bgGrad = ctx.createLinearGradient(bx, by, bx + box, by + box);
+      bgGrad.addColorStop(0, "#0F172A"); bgGrad.addColorStop(1, "#070B14");
+      ctx.fillStyle = bgGrad; rr(bx, by, box, box, 18); ctx.fill();
+      const sGrad = ctx.createLinearGradient(bx, by, bx + box, by + box);
+      sGrad.addColorStop(0, "#00E5FF"); sGrad.addColorStop(0.5, "#FFD54F"); sGrad.addColorStop(1, "#F59E0B");
+      ctx.lineWidth = 4; ctx.strokeStyle = sGrad; rr(bx + 2, by + 2, box - 4, box - 4, 16); ctx.stroke();
+      ctx.fillStyle = sGrad; ctx.font = `900 ${Math.round(box * 0.48)}px Inter, system-ui, sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("SS", size / 2, size / 2 + 2);
+      resolve(canvas.toDataURL("image/png"));
+    };
+    img.src = baseQr;
+  });
 }
