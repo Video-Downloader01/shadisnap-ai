@@ -29,7 +29,7 @@ import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import { isCloudEnabled } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie } from "../lib/faceEngine";
-import { applyStudioWatermark } from "../lib/imageTools";
+import { applyStudioWatermark, compressToHD } from "../lib/imageTools";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -120,7 +120,7 @@ export default function GuestPortal() {
     setScanError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
+        video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 960 } },
       });
       streamRef.current = stream;
       setCameraOpen(true);
@@ -128,7 +128,7 @@ export default function GuestPortal() {
         if (videoRef.current) videoRef.current.srcObject = stream;
       }, 100);
     } catch {
-      setScanError("Camera permission nahi mili — neeche 'Upload Selfie Photo' use karein.");
+      setScanError("Camera permission nahi mili — neeche 'Upload Selfie' button use karein.");
     }
   }
 
@@ -142,22 +142,36 @@ export default function GuestPortal() {
 
   function captureSelfieFromCamera() {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !video.videoWidth) {
+      setScanError("Camera ready ho raha hai — 1 second baad dubara click karein.");
+      return;
+    }
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 640;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
     canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    canvas.width = 0;
+    canvas.height = 0;
+    setScanError("");
     setSelfiePreview(dataUrl);
     stopCamera();
   }
 
-  function handleSelfieFileUpload(e) {
+  async function handleSelfieFileUpload(e) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setSelfiePreview(ev.target.result);
-    reader.readAsDataURL(file);
+    setScanError("");
+    try {
+      // Resize 12MP-50MP phone gallery selfies down to clean 960px JPEG (prevents iOS/Android blank canvas!)
+      const { dataUrl } = await compressToHD(file, 960, 0.9);
+      setSelfiePreview(dataUrl);
+    } catch {
+      const reader = new FileReader();
+      reader.onload = (ev) => setSelfiePreview(ev.target.result);
+      reader.readAsDataURL(file);
+    }
   }
 
   async function handleFindMyPhotos(e) {
@@ -168,30 +182,36 @@ export default function GuestPortal() {
     }
     setScanning(true);
     setScanError("");
-    const res = await extractSelfieDescriptor(selfiePreview);
-    if (!res.ok) {
+    try {
+      const res = await extractSelfieDescriptor(selfiePreview);
+      if (!res.ok) {
+        setScanning(false);
+        setScanError(res.error);
+        return;
+      }
+      let matches = [];
+      if (isCloudEnabled) {
+        matches = (await matchPhotosInCloud(weddingId, res.descriptor, 0.56)) || [];
+      } else {
+        matches = matchPhotosBySelfie(res.descriptor, allPhotos, 0.56);
+      }
+      const lead = await addLead({
+        weddingId,
+        studioId: wedding?.studioId || "",
+        name: guestName.trim(),
+        whatsapp: guestPhone.trim(),
+        matchedCount: matches.length,
+        selfieDescriptor: res.descriptor,
+      });
+      setCurrentLead(lead);
+      setMatchedPhotos(matches);
+      setMode("guest-gallery");
+    } catch (err) {
+      console.error("Selfie match error:", err);
+      setScanError("Scan me temporary error aaya — kripya dubara try karein.");
+    } finally {
       setScanning(false);
-      setScanError(res.error);
-      return;
     }
-    let matches = [];
-    if (isCloudEnabled) {
-      matches = (await matchPhotosInCloud(weddingId, res.descriptor, 0.56)) || [];
-    } else {
-      matches = matchPhotosBySelfie(res.descriptor, allPhotos, 0.56);
-    }
-    const lead = await addLead({
-      weddingId,
-      studioId: wedding?.studioId || "",
-      name: guestName.trim(),
-      whatsapp: guestPhone.trim(),
-      matchedCount: matches.length,
-      selfieDescriptor: res.descriptor,
-    });
-    setCurrentLead(lead);
-    setMatchedPhotos(matches);
-    setScanning(false);
-    setMode("guest-gallery");
   }
 
   async function downloadSinglePhoto(photo) {
@@ -394,7 +414,6 @@ export default function GuestPortal() {
                 ref={selfieFileRef}
                 type="file"
                 accept="image/*"
-                capture="user"
                 onChange={handleSelfieFileUpload}
                 className="hidden"
               />
@@ -519,6 +538,7 @@ export default function GuestPortal() {
                   <img
                     src={p.dataUrl}
                     alt={p.fileName}
+                    loading="lazy"
                     className="aspect-[4/5] w-full object-cover"
                   />
                   {wedding.watermarkEnabled && (
@@ -629,7 +649,12 @@ export default function GuestPortal() {
                   p.albumSelected ? "border-rose-500" : "border-slate-800"
                 }`}
               >
-                <img src={p.dataUrl} alt={p.fileName} className="aspect-[4/5] w-full object-cover" />
+                <img
+                  src={p.dataUrl}
+                  alt={p.fileName}
+                  loading="lazy"
+                  className="aspect-[4/5] w-full object-cover"
+                />
                 <div className="absolute right-2 top-2 flex gap-1">
                   {p.privateOnly && (
                     <span className="rounded-full bg-amber-500 p-1 text-[#070B14]">

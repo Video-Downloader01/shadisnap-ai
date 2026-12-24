@@ -650,3 +650,43 @@ export async function markLeadBookingEnquiry(leadId) {
   await kvSet("guest_leads", next);
   return true;
 }
+
+// Updates face descriptors & face count for an existing uploaded photo (used by Turbo Upload -> Scan Later & Group Re-Scan)
+export async function savePhotoFaces(photoId, weddingId, faceDescriptors = []) {
+  const descriptors = Array.isArray(faceDescriptors) ? faceDescriptors : [];
+  if (isCloudEnabled) {
+    await supabase
+      .from("photos")
+      .update({ face_count: descriptors.length })
+      .eq("id", photoId);
+
+    await supabase.from("photo_faces").delete().eq("photo_id", photoId);
+    if (descriptors.length > 0) {
+      const faceRows = descriptors.map((vec) => ({
+        photo_id: photoId,
+        wedding_id: weddingId,
+        embedding: `[${vec.join(",")}]`,
+      }));
+      await supabase.from("photo_faces").insert(faceRows);
+    }
+    return descriptors.length;
+  }
+
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("photos", "readwrite");
+    const store = tx.objectStore("photos");
+    const getReq = store.get(photoId);
+    getReq.onsuccess = () => {
+      if (!getReq.result) return resolve(0);
+      const updated = {
+        ...getReq.result,
+        faceDescriptors: descriptors,
+        faceCount: descriptors.length,
+      };
+      store.put(updated);
+      tx.oncomplete = () => resolve(descriptors.length);
+    };
+    getReq.onerror = () => reject(getReq.error);
+  });
+}

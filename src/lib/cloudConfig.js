@@ -17,25 +17,83 @@ export const supabase = isCloudEnabled
   ? createClient(SUPABASE_URL, SUPABASE_KEY)
   : null;
 
-export async function uploadImageToCloudinary(dataUrl, fileName, studio = null, weddingId = "general") {
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+// Uploads compressed HD image (binary Blob OR dataUrl) to Cloudinary with 25s timeout + 2 auto-retries!
+// Binary Blob upload is ~33% smaller & much faster on mobile 4G and 900-photo PC batches.
+export async function uploadImageToCloudinary(
+  fileOrDataUrl,
+  fileName,
+  studio = null,
+  weddingId = "general",
+  { timeoutMs = 25000, maxRetries = 2 } = {}
+) {
   const cloudName = studio?.cloudinaryCloudName?.trim() || DEFAULT_CLOUDINARY_CLOUD;
   const uploadPreset = studio?.cloudinaryUploadPreset?.trim() || DEFAULT_CLOUDINARY_PRESET;
 
-  if (!cloudName || !uploadPreset) return dataUrl;
+  if (!cloudName || !uploadPreset) {
+    // Fallback to local dataUrl if Cloudinary keys not configured yet
+    if (fileOrDataUrl instanceof Blob) {
+      return blobToDataUrl(fileOrDataUrl);
+    }
+    return fileOrDataUrl;
+  }
 
-  const form = new FormData();
-  form.append("file", dataUrl);
-  form.append("upload_preset", uploadPreset);
-  form.append("folder", `shadisnap/${studio?.id || "default"}/${weddingId}`);
-  const cleanName = (fileName || "photo").replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_");
-  form.append("public_id", `${cleanName}_${Date.now().toString(36)}`);
+  const cleanName = (fileName || "photo")
+    .replace(/\.[^.]+$/, "")
+    .replace(/[^a-zA-Z0-9_-]/g, "_")
+    .slice(0, 60);
 
-  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-    method: "POST",
-    body: form,
-  });
+  let lastError = null;
 
-  if (!res.ok) throw new Error(`Cloudinary upload failed: ${await res.text()}`);
-  const json = await res.json();
-  return json.secure_url;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      const form = new FormData();
+      if (fileOrDataUrl instanceof Blob) {
+        form.append("file", fileOrDataUrl, `${cleanName}.jpg`);
+      } else {
+        form.append("file", fileOrDataUrl);
+      }
+      form.append("upload_preset", uploadPreset);
+      form.append("folder", `shadisnap/${studio?.id || "default"}/${weddingId}`);
+      form.append(
+        "public_id",
+        `${cleanName}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
+      );
+
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timer);
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Cloudinary upload failed (${res.status}): ${errText}`);
+      }
+
+      const json = await res.json();
+      return json.secure_url;
+    } catch (err) {
+      clearTimeout(timer);
+      lastError = err;
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+      }
+    }
+  }
+
+  throw lastError || new Error("Cloudinary upload timed out after retries");
 }

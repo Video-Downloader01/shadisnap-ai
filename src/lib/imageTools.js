@@ -1,6 +1,6 @@
 import QRCode from "qrcode";
-// Browser HD Compression, 1-Click AI Light/Exposure Auto-Fix, Classy Studio Signature Watermark,
-// Lightroom Filter Copy, Windows .BAT Auto-Sort Generator,
+// Memory-Safe Browser HD Compression (Blob + DataURL), 1-Click AI Light/Exposure Auto-Fix,
+// Classy Studio Signature Watermark, Lightroom Filter Copy, Windows .BAT Auto-Sort Generator,
 // 3-Mode Branded QR (Studio Logo / Studio Initials / ShadiSnap SS) & 6-Font 1200x1800 Royal Standee PNG
 
 export const COUPLE_FONTS = [
@@ -12,28 +12,74 @@ export const COUPLE_FONTS = [
   { id: "royal-signature", label: "Signature Minimal", cssClass: "font-royal-signature", canvasFont: '"Sacramento", cursive', scale: 1.05 },
 ];
 
+// Memory-Safe Binary Blob Compressor (Uses URL.createObjectURL + immediate revoke + canvas teardown)
+// Prevents Android/iPhone Chrome OOM freezes when uploading 50-900+ photos!
+export function compressToHDBlob(file, maxWidth = 1600, quality = 0.84) {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const natW = img.naturalWidth || img.width;
+      const natH = img.naturalHeight || img.height;
+      const scale = Math.max(natW, natH) > maxWidth ? maxWidth / Math.max(natW, natH) : 1;
+      const w = Math.max(1, Math.round(natW * scale));
+      const h = Math.max(1, Math.round(natH * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(objectUrl);
+
+      canvas.toBlob(
+        (blob) => {
+          canvas.width = 0;
+          canvas.height = 0;
+          if (!blob) {
+            reject(new Error("Canvas toBlob failed"));
+            return;
+          }
+          resolve({ blob, width: w, height: h });
+        },
+        "image/jpeg",
+        quality
+      );
+    };
+    img.onerror = (err) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(err);
+    };
+    img.src = objectUrl;
+  });
+}
+
+// Memory-Safe DataURL Compressor (for selfie previews, logos, and quick local previews)
 export function compressToHD(file, maxWidth = 1600, quality = 0.86) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-        const w = Math.round(img.width * scale);
-        const h = Math.round(img.height * scale);
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL("image/jpeg", quality);
-        resolve({ dataUrl, width: w, height: h });
-      };
-      img.onerror = reject;
-      img.src = e.target.result;
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const natW = img.naturalWidth || img.width;
+      const natH = img.naturalHeight || img.height;
+      const scale = Math.max(natW, natH) > maxWidth ? maxWidth / Math.max(natW, natH) : 1;
+      const w = Math.max(1, Math.round(natW * scale));
+      const h = Math.max(1, Math.round(natH * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(objectUrl);
+      const dataUrl = canvas.toDataURL("image/jpeg", quality);
+      canvas.width = 0;
+      canvas.height = 0;
+      resolve({ dataUrl, width: w, height: h });
     };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
+    img.onerror = (err) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(err);
+    };
+    img.src = objectUrl;
   });
 }
 
@@ -55,7 +101,10 @@ export function autoEnhancePhoto(dataUrl, mode = "auto") {
         ctx.filter = "brightness(1.12) contrast(1.10) saturate(1.12)";
       }
       ctx.drawImage(img, 0, 0);
-      resolve(canvas.toDataURL("image/jpeg", 0.9));
+      const out = canvas.toDataURL("image/jpeg", 0.9);
+      canvas.width = 0;
+      canvas.height = 0;
+      resolve(out);
     };
     img.onerror = reject;
     img.src = dataUrl;
@@ -109,7 +158,6 @@ export async function applyStudioWatermark(dataUrl, studioName, studioLogoUrl = 
   const bx = canvas.width - boxW - margin;
   const by = canvas.height - boxH - margin;
 
-  // Sleek translucent dark glass badge with gold border
   ctx.save();
   drawRoundedRect(ctx, bx, by, boxW, boxH, boxH / 2);
   ctx.fillStyle = "rgba(7, 11, 20, 0.62)";
@@ -135,15 +183,16 @@ export async function applyStudioWatermark(dataUrl, studioName, studioLogoUrl = 
   ctx.fillText(label, bx + padX + logoSize + gap, by + boxH / 2 + 1);
   ctx.restore();
 
-  return canvas.toDataURL("image/jpeg", 0.9);
+  const out = canvas.toDataURL("image/jpeg", 0.9);
+  canvas.width = 0;
+  canvas.height = 0;
+  return out;
 }
 
-// Copies comma-separated filenames for 1-second Adobe Lightroom search filter
 export function buildLightroomFilterString(photos) {
   return photos.map((p) => p.fileName.replace(/\.[^.]+$/, "")).join(", ");
 }
 
-// Generates a real Windows .BAT script that photographers double-click inside their RAW folder
 export function downloadWindowsSortBat(weddingTitle, selectedPhotos, editPhotos) {
   const safeName = weddingTitle.replace(/[^a-zA-Z0-9]/g, "_");
   const lines = [
@@ -193,8 +242,6 @@ export function downloadWindowsSortBat(weddingTitle, selectedPhotos, editPhotos)
   URL.revokeObjectURL(url);
 }
 
-// High-Error-Correction (H) QR Code with 3 clear center logo options:
-// mode: "studio-logo" | "studio-initials" | "shadisnap"
 export async function generateBrandedQR(
   url,
   size = 600,
@@ -224,7 +271,6 @@ export async function generateBrandedQR(
   const outerR = Math.round(size * 0.148);
   const innerR = Math.round(size * 0.124);
 
-  // Crisp white circular shield
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
@@ -276,10 +322,12 @@ export async function generateBrandedQR(
     ctx.restore();
   }
 
-  return canvas.toDataURL("image/png");
+  const out = canvas.toDataURL("image/png");
+  canvas.width = 0;
+  canvas.height = 0;
+  return out;
 }
 
-// 1200x1800 HD Printable Royal Wedding QR Standee Poster PNG (Supports 3 Themes + 6 Couple Fonts!)
 export async function downloadLuxuryStandeePNG({
   qrUrl,
   studio,
@@ -292,7 +340,7 @@ export async function downloadLuxuryStandeePNG({
     try {
       await document.fonts.ready;
     } catch {
-      // ignore font loading timeout
+      // ignore
     }
   }
 
@@ -518,6 +566,8 @@ export async function downloadLuxuryStandeePNG({
   ctx.fillText("Powered by ShadiSnap AI", W / 2, H - 92);
 
   const pngUrl = canvas.toDataURL("image/png");
+  canvas.width = 0;
+  canvas.height = 0;
   const a = document.createElement("a");
   a.href = pngUrl;
   const safeSlug = (wedding?.title || "ShadiSnap").replace(/[^a-zA-Z0-9]+/g, "_");

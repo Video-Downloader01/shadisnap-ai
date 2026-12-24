@@ -26,6 +26,9 @@ import {
   FolderOpen,
   Link2,
   Type,
+  Zap,
+  StopCircle,
+  ScanFace,
 } from "lucide-react";
 import {
   getStudioById,
@@ -33,6 +36,7 @@ import {
   updateWedding,
   getPhotosByWedding,
   savePhoto,
+  savePhotoFaces,
   updatePhoto,
   hardDeletePhoto,
   clearWeddingPhotosOnly,
@@ -43,7 +47,7 @@ import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
 import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import {
   COUPLE_FONTS,
-  compressToHD,
+  compressToHDBlob,
   autoEnhancePhoto,
   buildLightroomFilterString,
   downloadWindowsSortBat,
@@ -98,6 +102,13 @@ const STANDEE_THEMES = [
   },
 ];
 
+function isMobileDevice() {
+  return (
+    typeof window !== "undefined" &&
+    (window.innerWidth < 768 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent))
+  );
+}
+
 export default function WeddingControl() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -118,13 +129,19 @@ export default function WeddingControl() {
   const [driveStatus, setDriveStatus] = useState("");
   const [showEditModal, setShowEditModal] = useState(false);
   const [editForm, setEditForm] = useState({});
+
+  // Upload mode: "turbo-only" (fastest for 500-900 photos, scan after) | "upload-and-ai" (instant scan during upload)
+  const [uploadMode, setUploadMode] = useState("upload-and-ai");
   const [uploadState, setUploadState] = useState({
     running: false,
     done: 0,
     total: 0,
+    failed: 0,
+    speedPerMin: 0,
     status: "",
   });
 
+  const cancelUploadRef = useRef(false);
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const replaceInputRef = useRef(null);
@@ -237,68 +254,207 @@ export default function WeddingControl() {
     }
   }
 
+  // TURBO CONCURRENT UPLOADER (Mobile-Safe + 900-Photo PC Turbo + Auto-Retry + Resume-Safe!)
   async function processFilesList(files) {
-    const imageFiles = files.filter((f) => f.type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name));
+    const imageFiles = files.filter(
+      (f) => f.type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name)
+    );
     if (!imageFiles.length) return;
+
+    const mobile = isMobileDevice();
+    const runAI = uploadMode === "upload-and-ai";
+    // Turbo mode runs 4 parallel workers on PC / 2 on Mobile; AI mode runs 3 upload workers on PC / 2 on Mobile
+    const concurrency = mobile ? 2 : runAI ? 3 : 4;
+    const maxWidth = mobile ? 1280 : 1600;
+    const quality = mobile ? 0.82 : 0.85;
+
+    const existingNames = new Set(photos.map((p) => (p.fileName || "").toLowerCase()));
+    const queue = [];
+    let skipped = 0;
+    for (const f of imageFiles) {
+      if (existingNames.has(f.name.toLowerCase())) {
+        skipped++;
+      } else {
+        queue.push(f);
+      }
+    }
+
+    if (queue.length === 0) {
+      flashCopy(`All ${skipped} photos already uploaded!`);
+      return;
+    }
+
+    cancelUploadRef.current = false;
+    const startTime = Date.now();
+    let completed = 0;
+    let failed = 0;
+    let cursor = 0;
 
     setUploadState({
       running: true,
       done: 0,
-      total: imageFiles.length,
-      status: "Starting AI Face Engine...",
+      total: queue.length,
+      failed: 0,
+      speedPerMin: 0,
+      status: runAI
+        ? "Loading Pro Group-Face AI Engine..."
+        : `Turbo Uploading ${queue.length} photos (${concurrency}x speed)...`,
+    });
+
+    if (runAI) {
+      await loadFaceModels((msg) => setUploadState((prev) => ({ ...prev, status: msg })));
+    }
+
+    // Serialize WebGL AI calls via a lightweight promise lock so GPU memory NEVER crashes on mobile!
+    let aiLock = Promise.resolve();
+    const runAISafe = (blob) => {
+      const next = aiLock.then(() => extractFaceDescriptors(blob, { fastMode: mobile }));
+      aiLock = next.catch(() => []);
+      return next;
+    };
+
+    async function worker() {
+      while (cursor < queue.length && !cancelUploadRef.current) {
+        const idx = cursor++;
+        const file = queue[idx];
+        try {
+          // 1. Memory-safe binary JPEG compression (NO huge base64 strings!)
+          const { blob, width, height } = await compressToHDBlob(file, maxWidth, quality);
+
+          // 2. Upload binary Blob to Cloudinary (with 25s timeout + 2 auto-retries)
+          //    AND if AI mode is ON, extract faces in parallel with upload!
+          const [finalUrl, faceDescriptors] = await Promise.all([
+            uploadImageToCloudinary(blob, file.name, studio, id),
+            runAI ? runAISafe(blob) : Promise.resolve([]),
+          ]);
+
+          // 3. Save record + pgvector embeddings to Supabase / IndexedDB
+          await savePhoto({
+            id: `ph_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            weddingId: id,
+            fileName: file.name,
+            dataUrl: finalUrl,
+            width,
+            height,
+            faceDescriptors,
+            faceCount: faceDescriptors.length,
+            albumSelected: false,
+            privateOnly: false,
+            deleted: false,
+            editTags: [],
+            editNote: "",
+            createdAt: Date.now() + idx,
+          });
+        } catch (err) {
+          failed++;
+          console.error("Upload failed for", file.name, err);
+        } finally {
+          completed++;
+          const elapsedMin = Math.max((Date.now() - startTime) / 60000, 0.02);
+          const speedPerMin = Math.round(completed / elapsedMin);
+          setUploadState({
+            running: true,
+            done: completed,
+            total: queue.length,
+            failed,
+            speedPerMin,
+            status: `${runAI ? "AI Scan + Upload" : "Turbo Upload"} (${completed}/${queue.length}) • ${speedPerMin}/min • ${file.name}`,
+          });
+          // Small yield on mobile so browser UI stays smooth & GC frees blob memory
+          if (mobile) {
+            await new Promise((r) => setTimeout(r, 40));
+          }
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()));
+
+    const wasCancelled = cancelUploadRef.current;
+    if (runAI && completed > 0) {
+      setUploadState((prev) => ({ ...prev, status: "Auto-Matching saved guest selfies..." }));
+      await recomputeAllGuestMatches(id, 0.56);
+    }
+
+    const parts = [];
+    if (wasCancelled) parts.push(`Paused at ${completed}/${queue.length} (re-select folder to resume)`);
+    else parts.push(`${completed - failed} Photos Uploaded!`);
+    if (skipped > 0) parts.push(`${skipped} duplicates skipped`);
+    if (failed > 0) parts.push(`${failed} failed (re-select folder to retry)`);
+    if (!runAI && !wasCancelled) parts.push("Click 'Run AI Face Scan' below to index faces");
+
+    setUploadState({
+      running: false,
+      done: completed,
+      total: queue.length,
+      failed,
+      speedPerMin: 0,
+      status: parts.join(" • "),
+    });
+    refresh();
+  }
+
+  // 1-CLICK AI SCAN FOR UNSCANNED (0-FACE) PHOTOS OR FULL GROUP-PHOTO RE-SCAN!
+  async function handleRunAIScanOnExisting(scanAll = false) {
+    const targets = photos.filter((p) => !p.deleted && (scanAll || (p.faceCount || 0) === 0));
+    if (!targets.length) {
+      flashCopy("All photos already scanned!");
+      return;
+    }
+
+    cancelUploadRef.current = false;
+    const startTime = Date.now();
+    let done = 0;
+    let totalFacesFound = 0;
+
+    setUploadState({
+      running: true,
+      done: 0,
+      total: targets.length,
+      failed: 0,
+      speedPerMin: 0,
+      status: "Loading 2x2 Tiled Group-Photo AI Engine...",
     });
 
     await loadFaceModels((msg) => setUploadState((prev) => ({ ...prev, status: msg })));
 
-    const existingNames = new Set(photos.map((p) => (p.fileName || "").toLowerCase()));
-    let skipped = 0;
-    for (let i = 0; i < imageFiles.length; i++) {
-      const file = imageFiles[i];
-      if (existingNames.has(file.name.toLowerCase())) {
-        skipped++;
-        continue;
-      }
-      setUploadState({
-        running: true,
-        done: i,
-        total: imageFiles.length,
-        status: `AI Scan + Upload (${i + 1}/${imageFiles.length}): ${file.name}`,
-      });
+    for (const p of targets) {
+      if (cancelUploadRef.current) break;
       try {
-        const { dataUrl, width, height } = await compressToHD(file);
-        const faceDescriptors = await extractFaceDescriptors(dataUrl);
-        const finalUrl = await uploadImageToCloudinary(dataUrl, file.name, studio, id);
-        await savePhoto({
-          id: `ph_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-          weddingId: id,
-          fileName: file.name,
-          dataUrl: finalUrl,
-          width,
-          height,
-          faceDescriptors,
-          faceCount: faceDescriptors.length,
-          albumSelected: false,
-          privateOnly: false,
-          deleted: false,
-          editTags: [],
-          editNote: "",
-          createdAt: Date.now() + i,
-        });
+        // Always use full 2x2 tiled group-photo scan so back-row faces are captured!
+        const descriptors = await extractFaceDescriptors(p.dataUrl, { fastMode: false });
+        await savePhotoFaces(p.id, id, descriptors);
+        totalFacesFound += descriptors.length;
       } catch (err) {
-        console.error("Upload failed for", file.name, err);
+        console.error("AI re-scan failed for", p.fileName, err);
+      } finally {
+        done++;
+        const elapsedMin = Math.max((Date.now() - startTime) / 60000, 0.02);
+        const speedPerMin = Math.round(done / elapsedMin);
+        setUploadState({
+          running: true,
+          done,
+          total: targets.length,
+          failed: 0,
+          speedPerMin,
+          status: `Group AI Scan (${done}/${targets.length}) • ${totalFacesFound} faces found • ${p.fileName}`,
+        });
+        await new Promise((r) => setTimeout(r, 25));
       }
     }
 
     setUploadState((prev) => ({ ...prev, status: "Auto-Matching saved guest selfies..." }));
     await recomputeAllGuestMatches(id, 0.56);
+
     setUploadState({
       running: false,
-      done: imageFiles.length,
-      total: imageFiles.length,
-      status:
-        skipped > 0
-          ? `Done! (${skipped} duplicates skipped) • All Guests Matched`
-          : `All ${imageFiles.length} Photos Uploaded & Matched!`,
+      done,
+      total: targets.length,
+      failed: 0,
+      speedPerMin: 0,
+      status: cancelUploadRef.current
+        ? `AI Scan Paused (${done}/${targets.length}) • ${totalFacesFound} faces indexed`
+        : `AI Scan Complete! ${totalFacesFound} faces indexed across ${done} photos • Guests Matched!`,
     });
     refresh();
   }
@@ -329,7 +485,7 @@ export default function WeddingControl() {
     setDriveStatus("Fetching public images from Google Drive folder...");
     try {
       const listRes = await fetch(
-        `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+mimeType+contains+'image/'&fields=files(id,name,mimeType)&pageSize=200&key=${apiKey}`
+        `https://www.googleapis.com/drive/v3/files?q='${folderId}'+in+parents+and+mimeType+contains+'image/'&fields=files(id,name,mimeType)&pageSize=500&key=${apiKey}`
       );
       const json = await listRes.json();
       const driveFiles = json.files || [];
@@ -360,14 +516,16 @@ export default function WeddingControl() {
   }
 
   async function handleReplaceEdited(e) {
-    const files = Array.from(e.target.files || []).filter((f) => f.type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name));
+    const files = Array.from(e.target.files || []).filter(
+      (f) => f.type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name)
+    );
     if (!files.length) return;
     let replaced = 0;
     for (const file of files) {
       const match = photos.find((p) => p.fileName.toLowerCase() === file.name.toLowerCase());
       if (match) {
-        const { dataUrl } = await compressToHD(file, 1800, 0.92);
-        const finalUrl = await uploadImageToCloudinary(dataUrl, file.name, studio, id);
+        const { blob } = await compressToHDBlob(file, 1800, 0.92);
+        const finalUrl = await uploadImageToCloudinary(blob, file.name, studio, id);
         await updatePhoto(match.id, {
           dataUrl: finalUrl,
           editTags: [],
@@ -414,6 +572,7 @@ export default function WeddingControl() {
   }
 
   const activePhotos = photos.filter((p) => !p.deleted);
+  const unscannedCount = activePhotos.filter((p) => (p.faceCount || 0) === 0).length;
   const selectedPhotos = photos.filter((p) => !p.deleted && p.albumSelected);
   const editPhotos = photos.filter(
     (p) => !p.deleted && ((p.editTags && p.editTags.length > 0) || p.editNote)
@@ -519,7 +678,6 @@ export default function WeddingControl() {
         {/* TAB 1: ROYAL WEDDING QR STANDEE DESIGNER */}
         {tab === "qr" && (
           <div className="grid grid-cols-1 gap-7 lg:grid-cols-12">
-            {/* Live Royal Standee Preview */}
             <div className="lg:col-span-6 flex justify-center">
               <div
                 id="qr-standee-print"
@@ -584,7 +742,6 @@ export default function WeddingControl() {
               </div>
             </div>
 
-            {/* Standee Controls */}
             <div className="lg:col-span-6 space-y-5">
               <div className="glass-card rounded-3xl p-6 space-y-5">
                 <div className="flex items-center gap-2">
@@ -592,7 +749,6 @@ export default function WeddingControl() {
                   <h3 className="text-lg font-bold text-white">Royal Standee Studio</h3>
                 </div>
 
-                {/* 1. Theme Selector */}
                 <div>
                   <label className="text-xs font-semibold text-slate-400">Standee Theme</label>
                   <div className="mt-2 grid grid-cols-3 gap-2">
@@ -612,7 +768,6 @@ export default function WeddingControl() {
                   </div>
                 </div>
 
-                {/* 2. QR Center Logo Selector */}
                 <div>
                   <label className="text-xs font-semibold text-slate-400">QR Center Logo</label>
                   <div className="mt-2 grid grid-cols-3 gap-2">
@@ -636,7 +791,6 @@ export default function WeddingControl() {
                   </div>
                 </div>
 
-                {/* 3. Couple Name Font Styles (6 Luxury Fonts) */}
                 <div>
                   <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-400">
                     <Type className="h-3.5 w-3.5 text-[#FFD54F]" /> Couple Name Style (6 Fonts)
@@ -659,7 +813,6 @@ export default function WeddingControl() {
                   </div>
                 </div>
 
-                {/* 4. Event Subtitle */}
                 <div>
                   <label className="text-xs font-semibold text-slate-400">
                     Event Subtitle Ribbon (Optional)
@@ -672,7 +825,6 @@ export default function WeddingControl() {
                   />
                 </div>
 
-                {/* Download Actions */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <button
                     disabled={exportingPoster || !qrUrl}
@@ -703,7 +855,6 @@ export default function WeddingControl() {
                 )}
               </div>
 
-              {/* Share Links */}
               <div className="glass-card rounded-3xl p-6 space-y-4">
                 <h3 className="text-base font-bold text-white">Share Links</h3>
                 <div>
@@ -752,20 +903,78 @@ export default function WeddingControl() {
           </div>
         )}
 
-        {/* TAB 2: BULK UPLOAD + FOLDER + GOOGLE DRIVE LINK */}
+        {/* TAB 2: TURBO PARALLEL BULK UPLOAD + GROUP AI SCAN */}
         {tab === "upload" && (
           <div className="space-y-6">
-            <div className="glass-card rounded-3xl border-2 border-dashed border-[#00E5FF]/40 p-7 text-center">
+            <div className="glass-card rounded-3xl border-2 border-dashed border-[#00E5FF]/40 p-6 sm:p-7 text-center">
               {uploadState.running ? (
-                <div className="py-2">
-                  <ShadiSnapLoader label="ShadiSnap AI" sublabel={uploadState.status} />
+                <div className="py-2 space-y-4">
+                  <ShadiSnapLoader label="ShadiSnap Turbo AI" sublabel={uploadState.status} />
+                  {uploadState.total > 0 && (
+                    <div className="mx-auto max-w-xl space-y-2">
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                        <span>
+                          {uploadState.done} / {uploadState.total} Photos (
+                          {Math.round((uploadState.done / uploadState.total) * 100)}%)
+                        </span>
+                        <span className="text-[#00E5FF]">
+                          {uploadState.speedPerMin > 0 ? `${uploadState.speedPerMin} photos/min` : "Working..."}
+                        </span>
+                      </div>
+                      <div className="h-3 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#00E5FF] to-[#FFD54F] transition-all duration-300"
+                          style={{
+                            width: `${Math.round((uploadState.done / uploadState.total) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      <button
+                        onClick={() => {
+                          cancelUploadRef.current = true;
+                        }}
+                        className="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
+                      >
+                        <StopCircle className="h-4 w-4" />
+                        Pause / Stop (Resume Safe)
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
                   <Upload className="mx-auto h-9 w-9 text-[#00E5FF]" />
                   <h2 className="mt-3 text-xl font-bold text-white">
-                    Upload Wedding Photos (Auto HD + AI Face Index)
+                    Turbo Bulk Upload (PC & Mobile Ready)
                   </h2>
+
+                  {/* Upload Speed Mode Toggle */}
+                  <div className="mx-auto mt-4 inline-flex flex-wrap justify-center gap-2 rounded-2xl border border-slate-800 bg-slate-950/80 p-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setUploadMode("upload-and-ai")}
+                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                        uploadMode === "upload-and-ai"
+                          ? "bg-[#00E5FF] text-[#070B14]"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      <ScanFace className="h-3.5 w-3.5" />
+                      Upload + Group AI Scan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUploadMode("turbo-only")}
+                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                        uploadMode === "turbo-only"
+                          ? "bg-[#FFD54F] text-[#070B14]"
+                          : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      <Zap className="h-3.5 w-3.5" />
+                      Turbo Upload First (Best for 500–900+ Photos)
+                    </button>
+                  </div>
                 </>
               )}
 
@@ -822,13 +1031,36 @@ export default function WeddingControl() {
                   Select Entire Folder
                 </button>
                 <button
+                  disabled={uploadState.running}
                   onClick={() => replaceFolderInputRef.current?.click()}
-                  className="flex items-center gap-2 rounded-xl border border-[#FFD54F]/50 bg-[#FFD54F]/10 px-5 py-3 text-xs font-bold text-[#FFD54F] hover:bg-[#FFD54F]/20"
+                  className="flex items-center gap-2 rounded-xl border border-[#FFD54F]/50 bg-[#FFD54F]/10 px-5 py-3 text-xs font-bold text-[#FFD54F] hover:bg-[#FFD54F]/20 disabled:opacity-50"
                 >
                   <FolderOpen className="h-4 w-4" />
                   Replace Edited Folder
                 </button>
               </div>
+
+              {/* 1-Click AI Face Index & Group Photo Boost Controls */}
+              {activePhotos.length > 0 && !uploadState.running && (
+                <div className="mt-4 flex flex-wrap justify-center gap-2.5">
+                  {unscannedCount > 0 && (
+                    <button
+                      onClick={() => handleRunAIScanOnExisting(false)}
+                      className="glow-gold flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14] hover:bg-amber-300"
+                    >
+                      <ScanFace className="h-4 w-4" />
+                      Run AI Face Scan on {unscannedCount} Unscanned Photos
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleRunAIScanOnExisting(true)}
+                    className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-200 hover:border-[#00E5FF] hover:text-[#00E5FF]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#00E5FF]" />
+                    Re-Scan All Group Photos (2x2 High-Accuracy)
+                  </button>
+                </div>
+              )}
 
               {/* Google Drive Folder Link Importer */}
               <form
@@ -857,25 +1089,17 @@ export default function WeddingControl() {
               {uploadState.status && !uploadState.running && (
                 <p className="mt-4 text-xs font-bold text-emerald-400">{uploadState.status}</p>
               )}
-
-              {uploadState.total > 0 && uploadState.running && (
-                <div className="mx-auto mt-4 max-w-xl">
-                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full bg-gradient-to-r from-[#00E5FF] to-[#FFD54F] transition-all"
-                      style={{
-                        width: `${Math.round((uploadState.done / uploadState.total) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
               {activePhotos.map((p) => (
                 <div key={p.id} className="glass-card group relative overflow-hidden rounded-2xl">
-                  <img src={p.dataUrl} alt={p.fileName} className="aspect-[4/5] w-full object-cover" />
+                  <img
+                    src={p.dataUrl}
+                    alt={p.fileName}
+                    loading="lazy"
+                    className="aspect-[4/5] w-full object-cover"
+                  />
                   <div className="absolute left-2 top-2 flex flex-wrap gap-1">
                     <span className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-[#00E5FF] backdrop-blur-md">
                       {p.faceCount || 0} Faces
@@ -939,7 +1163,7 @@ export default function WeddingControl() {
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
                 {selectedPhotos.map((p) => (
                   <div key={p.id} className="glass-card overflow-hidden rounded-2xl border-rose-500/40">
-                    <img src={p.dataUrl} alt={p.fileName} className="aspect-[4/5] w-full object-cover" />
+                    <img src={p.dataUrl} alt={p.fileName} loading="lazy" className="aspect-[4/5] w-full object-cover" />
                     <div className="p-3">
                       <p className="truncate text-xs font-bold text-white">{p.fileName}</p>
                     </div>
@@ -981,7 +1205,7 @@ export default function WeddingControl() {
               <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
                 {editPhotos.map((p) => (
                   <div key={p.id} className="glass-card overflow-hidden rounded-2xl border-amber-500/40">
-                    <img src={p.dataUrl} alt={p.fileName} className="aspect-[4/3] w-full object-cover" />
+                    <img src={p.dataUrl} alt={p.fileName} loading="lazy" className="aspect-[4/3] w-full object-cover" />
                     <div className="p-4">
                       <p className="text-sm font-bold text-white">{p.fileName}</p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1055,6 +1279,7 @@ export default function WeddingControl() {
                     <img
                       src={p.dataUrl}
                       alt={p.fileName}
+                      loading="lazy"
                       className="aspect-[4/5] w-full object-cover opacity-65"
                     />
                     <div className="p-3">
