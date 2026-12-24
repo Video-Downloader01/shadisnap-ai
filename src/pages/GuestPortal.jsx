@@ -466,17 +466,6 @@ export default function GuestPortal() {
     });
   }
 
-  if (pageLoading) {
-    return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Loading Royal Wedding Gallery..." />;
-  }
-  if (!wedding) {
-    return (
-      <div className="flex min-h-screen items-center justify-center p-6 text-center text-slate-300">
-        Wedding event not found.
-      </div>
-    );
-  }
-
   const visibleFamilyPhotos = allPhotos.filter((p) => !p.deleted);
   const selectedAlbumCount = visibleFamilyPhotos.filter((p) => p.albumSelected).length;
   const lightboxList = lightboxSource === "guest" ? matchedPhotos : visibleFamilyPhotos;
@@ -522,6 +511,17 @@ export default function GuestPortal() {
       }
     });
   }, [activePhoto?.id, activeIndex, lightboxList]);
+
+  if (pageLoading) {
+    return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Loading Royal Wedding Gallery..." />;
+  }
+  if (!wedding) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6 text-center text-slate-300">
+        Wedding event not found.
+      </div>
+    );
+  }
 
   function handleLightboxTouchStart(e) {
     if (e.touches.length !== 1) return;
