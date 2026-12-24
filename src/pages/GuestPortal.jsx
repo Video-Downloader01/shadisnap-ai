@@ -195,7 +195,7 @@ export default function GuestPortal() {
 
       // PRIMARY ENGINE: AWS Rekognition (99.8% accuracy, 0.2s cloud search!)
       if (awsActive) {
-        const awsRes = await searchSelfieInAwsRekognition(weddingId, selfiePreview, strictMode ? 90 : 82);
+        const awsRes = await searchSelfieInAwsRekognition(weddingId, selfiePreview, strictMode ? 82 : 72);
         if (awsRes.ok) {
           const scoreMap = new Map((awsRes.matches || []).map((m) => [m.photoId, m.matchScore]));
           matches = allPhotos
@@ -248,7 +248,7 @@ export default function GuestPortal() {
   async function toggleMatchPrecision(nextStrict) {
     setStrictMode(nextStrict);
     if (awsActive && selfiePreview) {
-      const awsRes = await searchSelfieInAwsRekognition(weddingId, selfiePreview, nextStrict ? 90 : 82);
+      const awsRes = await searchSelfieInAwsRekognition(weddingId, selfiePreview, nextStrict ? 82 : 72);
       if (awsRes.ok) {
         const scoreMap = new Map((awsRes.matches || []).map((m) => [m.photoId, m.matchScore]));
         const matches = allPhotos

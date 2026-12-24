@@ -1,545 +1,802 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
-  Sparkles,
-  QrCode,
-  Camera,
-  Heart,
-  MessageCircle,
   ArrowRight,
-  Crown,
-  Zap,
-  Download,
-  Users,
-  CheckCircle2,
+  Camera,
+  Check,
+  ChevronDown,
+  FolderKanban,
+  Heart,
   Lock,
-  X,
-  ShieldCheck,
-  FolderSync,
-  Star,
+  MessageCircle,
+  Play,
+  QrCode,
   ScanFace,
-  Layers,
+  ShieldCheck,
+  Sparkles,
+  TrendingUp,
+  Upload,
+  Wand2,
+  X,
 } from "lucide-react";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
-import Luxury3DBackground from "../components/Luxury3DBackground";
+import LightTableHero from "../components/LightTableHero";
 
-const BUSINESS_WHATSAPP = "919797711207";
+const WHATSAPP_NUMBER = "919797711207";
 
-const DEMO_GUESTS = [
+const FEATURE_TABS = [
+  { id: "all", label: "All Features", color: "#E9CC8E" },
+  { id: "ai", label: "Face Match", color: "#B57BFF" },
+  { id: "sel", label: "Album Selection", color: "#FF8A3D" },
+  { id: "qr", label: "QR Standee", color: "#FF5A7A" },
+  { id: "raw", label: "RAW Auto-Sort", color: "#5B9DFF" },
+  { id: "brand", label: "Your Branding", color: "#2EE6C5" },
+  { id: "grow", label: "More Bookings", color: "#4ADE80" },
+];
+
+const FEATURES = [
   {
-    id: "bride",
-    name: "Anjali (Bride)",
-    tag: "42 Photos",
-    match: "99.8%",
-    accent: "from-rose-500 to-amber-400",
-    avatarBg: "bg-gradient-to-br from-rose-500/30 to-amber-500/30 border-rose-400/60",
-    initials: "AN",
-    frames: [
-      { title: "Bridal Entry", score: "99.8%", tone: "from-[#4A1228] via-[#7A1D3B] to-[#260914]" },
-      { title: "Jaimala Spotlight", score: "99.4%", tone: "from-[#3D220A] via-[#7C4B13] to-[#1E1004]" },
-      { title: "Phera Golden Hour", score: "99.1%", tone: "from-[#2B1638] via-[#5B296E] to-[#160B1E]" },
-      { title: "Family Group (24 Faces)", score: "98.7%", tone: "from-[#112A3A] via-[#1C4D63] to-[#091620]" },
-    ],
+    cat: "ai",
+    color: "#B57BFF",
+    icon: ScanFace,
+    title: "Selfie Face Match",
+    desc: "Guests take one quick selfie and see only the wedding photos they appear in — in less than a second.",
   },
   {
-    id: "groom",
-    name: "Rahul (Groom)",
-    tag: "38 Photos",
-    match: "99.6%",
-    accent: "from-amber-400 to-yellow-200",
-    avatarBg: "bg-gradient-to-br from-amber-500/30 to-yellow-400/20 border-[#FFD54F]/70",
-    initials: "RA",
-    frames: [
-      { title: "Baraat Royal Dance", score: "99.6%", tone: "from-[#3F1D0B] via-[#854D0E] to-[#1C0D05]" },
-      { title: "Jaimala Spotlight", score: "99.5%", tone: "from-[#4A1228] via-[#7A1D3B] to-[#260914]" },
-      { title: "Sherwani Portrait", score: "99.2%", tone: "from-[#0F1F38] via-[#1E3A5F] to-[#070E1A]" },
-      { title: "Reception Stage", score: "98.9%", tone: "from-[#1A2E2B] via-[#2B544E] to-[#0A1412]" },
-    ],
+    cat: "sel",
+    color: "#FF8A3D",
+    icon: Heart,
+    title: "Couple Album Selection",
+    desc: "Bride and groom shortlist their favorite album photos right on their phone. No pen drives or spreadsheets.",
   },
   {
-    id: "friend",
-    name: "Vikram (Guest)",
-    tag: "19 Photos",
-    match: "99.3%",
-    accent: "from-cyan-400 to-emerald-300",
-    avatarBg: "bg-gradient-to-br from-cyan-500/30 to-emerald-500/20 border-[#00E5FF]/60",
-    initials: "VK",
-    frames: [
-      { title: "Sangeet Group Shot", score: "99.3%", tone: "from-[#10263D] via-[#1D4E7A] to-[#081320]" },
-      { title: "Baraat Squad", score: "98.9%", tone: "from-[#3D220A] via-[#7C4B13] to-[#1E1004]" },
-      { title: "Cocktail Toast", score: "98.6%", tone: "from-[#2A1538] via-[#572B73] to-[#14091C]" },
-      { title: "Stage Family (24 Faces)", score: "98.4%", tone: "from-[#3A1424] via-[#6E2340] to-[#1B0911]" },
-    ],
+    cat: "qr",
+    color: "#FF5A7A",
+    icon: QrCode,
+    title: "Royal Venue QR Standee",
+    desc: "Download a print-ready wedding QR card with your studio logo. Place it on tables so guests scan and smile.",
+  },
+  {
+    cat: "raw",
+    color: "#5B9DFF",
+    icon: FolderKanban,
+    title: "1-Click RAW Auto-Sort",
+    desc: "Download one small .BAT file, double-click on your Windows PC, and all selected RAW photos copy into one folder.",
+  },
+  {
+    cat: "brand",
+    color: "#2EE6C5",
+    icon: ShieldCheck,
+    title: "100% Your Studio Name",
+    desc: "Every wedding gallery, watermark, and welcome cover carries your studio name and logo — never someone else's.",
+  },
+  {
+    cat: "sel",
+    color: "#FF8A3D",
+    icon: Wand2,
+    title: "Photo Edit Requests",
+    desc: "Couples can mark any photo for skin touch-up, color fix, or crop directly inside the gallery with a short note.",
+  },
+  {
+    cat: "brand",
+    color: "#2EE6C5",
+    icon: Lock,
+    title: "Private Family PIN",
+    desc: "Keep full wedding albums protected with a 4-digit family PIN while guests still enjoy private selfie search.",
+  },
+  {
+    cat: "grow",
+    color: "#4ADE80",
+    icon: TrendingUp,
+    title: "Book This Studio Button",
+    desc: "Every guest who opens the gallery sees your studio name and a direct WhatsApp button to book you for their wedding.",
+  },
+  {
+    cat: "raw",
+    color: "#5B9DFF",
+    icon: Upload,
+    title: "Fast Batch Upload",
+    desc: "Upload hundreds of Haldi, Mehendi, Sangeet, and Wedding photos smoothly from your laptop or phone.",
   },
 ];
 
 const WORKFLOW_STEPS = [
   {
     num: "01",
-    title: "Shoot & 8x Turbo Upload",
-    desc: "Select entire wedding folder or Drive link — 1,000 crisp HD photos upload in ~1 minute with zero freeze.",
-    icon: Zap,
-    color: "text-[#FFD54F]",
+    color: "#E9CC8E",
+    title: "Create the wedding",
+    desc: "Add couple names, wedding date, and pick a royal cover style in 30 seconds.",
   },
   {
     num: "02",
-    title: "Royal QR Standee",
-    desc: "Print 1200×1800 HD standees with your studio logo inside the QR, 3 luxury themes & 6 couple calligraphy fonts.",
-    icon: QrCode,
-    color: "text-rose-400",
+    color: "#5B9DFF",
+    title: "Upload your photos",
+    desc: "Drop your edited or preview photos into event folders — faces scan automatically.",
   },
   {
     num: "03",
-    title: "1-Selfie 99.8% Match",
-    desc: "Guests scan QR, take 1 selfie, and get only their own photos in 2 seconds — even from 30-person group shots.",
-    icon: ScanFace,
-    color: "text-[#00E5FF]",
+    color: "#FF5A7A",
+    title: "Share the QR or link",
+    desc: "Place the printed QR standee at the venue or send one ready WhatsApp message.",
   },
   {
     num: "04",
-    title: "Family PIN Album Select",
-    desc: "Bride & groom unlock unlimited album selection, private hide, and 1-tap photo edit notes from mobile.",
-    icon: Heart,
-    color: "text-rose-400",
+    color: "#B57BFF",
+    title: "Guests find their photos",
+    desc: "Every guest takes one selfie on their phone and downloads all their photos instantly.",
   },
   {
     num: "05",
-    title: "1-Click .BAT RAW Auto-Sort",
-    desc: "Double-click one file inside your RAW folder to separate Print Album & Needs Editing photos automatically.",
-    icon: FolderSync,
-    color: "text-emerald-400",
+    color: "#FF8A3D",
+    title: "Couple picks album",
+    desc: "Bride and groom tap hearts on their favorite shots and leave any edit notes.",
   },
   {
     num: "06",
-    title: "500+ WhatsApp Leads",
-    desc: "Every wedding guest becomes a verified WhatsApp lead with 1-click studio booking enquiry & personal gallery link.",
-    icon: Users,
-    color: "text-[#FFD54F]",
+    color: "#4ADE80",
+    title: "Auto-sort RAW files",
+    desc: "Run the 1-click Windows .BAT file to copy all chosen RAW files into one clean folder.",
+  },
+];
+
+const SAMPLE_PEOPLE = [
+  { id: "all", label: "All Photos", count: 6 },
+  { id: "bride", label: "Bride (Ananya)", count: 3, match: "98%" },
+  { id: "groom", label: "Groom (Rohan)", count: 3, match: "97%" },
+  { id: "guest", label: "Best Friend (Kabir)", count: 2, match: "96%" },
+];
+
+const SAMPLE_PHOTOS = [
+  {
+    id: 1,
+    people: ["bride", "groom"],
+    event: "Varmala",
+    score: "99%",
+    img: "https://images.unsplash.com/photo-1583939003579-730e3918a45a?auto=format&fit=crop&w=640&q=80",
+  },
+  {
+    id: 2,
+    people: ["bride"],
+    event: "Bridal Portrait",
+    score: "98%",
+    img: "https://images.unsplash.com/photo-1595407753234-0882f1e77954?auto=format&fit=crop&w=640&q=80",
+  },
+  {
+    id: 3,
+    people: ["groom", "guest"],
+    event: "Baraat Dance",
+    score: "96%",
+    img: "https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=640&q=80",
+  },
+  {
+    id: 4,
+    people: ["bride", "groom"],
+    event: "Pheras",
+    score: "99%",
+    img: "https://images.unsplash.com/photo-1511285560929-80b456fea0bc?auto=format&fit=crop&w=640&q=80",
+  },
+  {
+    id: 5,
+    people: ["guest"],
+    event: "Sangeet Night",
+    score: "95%",
+    img: "https://images.unsplash.com/photo-1532712938310-34cb3982ef74?auto=format&fit=crop&w=640&q=80",
+  },
+  {
+    id: 6,
+    people: ["groom"],
+    event: "Reception",
+    score: "97%",
+    img: "https://images.unsplash.com/photo-1520854221256-17451cc331bf?auto=format&fit=crop&w=640&q=80",
+  },
+];
+
+const FAQS = [
+  {
+    q: "Do wedding guests need to download any app?",
+    a: "No. Guests simply scan the QR code or tap your WhatsApp link. It opens straight in Chrome or Safari on any Android phone or iPhone.",
+  },
+  {
+    q: "Will guests see my studio name or ShadiSnap's name?",
+    a: "Your studio comes first. Your studio name, logo, photo watermark, and WhatsApp booking button appear on every wedding gallery you share.",
+  },
+  {
+    q: "How does the 1-click RAW Auto-Sort work?",
+    a: "Once the couple finishes shortlisting photos for their album, click Download RAW Sorter. Double-click that .BAT file inside your RAW folder on Windows and every selected RAW file copies into a separate folder automatically.",
+  },
+  {
+    q: "Are family photos safe from strangers?",
+    a: "Yes. You can lock the full gallery with a 4-digit Family PIN, while guests using Selfie Search only see photos where their own face appears.",
+  },
+  {
+    q: "Can I try it on a real wedding before paying?",
+    a: "Yes. Tap Start Free Trial and message us on WhatsApp — we set up your studio account in minutes so you can test it on a real shoot.",
   },
 ];
 
 export default function LandingPage() {
-  const navigate = useNavigate();
-  const [activeGuestId, setActiveGuestId] = useState("bride");
+  const [activeTab, setActiveTab] = useState("all");
+  const [selectedPerson, setSelectedPerson] = useState("bride");
+  const [openFaq, setOpenFaq] = useState(0);
   const [showTrialModal, setShowTrialModal] = useState(false);
-  const [trialStudio, setTrialStudio] = useState("");
-  const [trialCity, setTrialCity] = useState("");
-  const [selectedPlan, setSelectedPlan] = useState("Free Studio Trial");
+  const [studioName, setStudioName] = useState("");
+  const [studioCity, setStudioCity] = useState("");
+  const [selectedPlan, setSelectedPlan] = useState("Pro Unlimited (₹4,999/yr)");
 
-  const activeGuest = DEMO_GUESTS.find((g) => g.id === activeGuestId) || DEMO_GUESTS[0];
+  const visibleFeatures =
+    activeTab === "all" ? FEATURES : FEATURES.filter((f) => f.cat === activeTab);
 
-  function openWhatsApp(planLabel = selectedPlan) {
-    const text = encodeURIComponent(
-      `Namaste! Mujhe ShadiSnap AI (${planLabel}) start karna hai.\nStudio: ${trialStudio.trim() || "My Photo Studio"}\nCity: ${trialCity.trim() || "India"}`
+  const matchedPhotos =
+    selectedPerson === "all"
+      ? SAMPLE_PHOTOS
+      : SAMPLE_PHOTOS.filter((p) => p.people.includes(selectedPerson));
+
+  const openWhatsAppTrial = (planLabel) => {
+    const plan = planLabel || selectedPlan;
+    const msg = encodeURIComponent(
+      `Hi ShadiSnap team! I want to activate a free trial for my studio.\nStudio Name: ${
+        studioName.trim() || "My Photography Studio"
+      }\nCity: ${studioCity.trim() || "India"}\nPlan Interested: ${plan}`
     );
-    window.open(`https://wa.me/${BUSINESS_WHATSAPP}?text=${text}`, "_blank", "noopener,noreferrer");
-    setShowTrialModal(false);
-  }
+    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank", "noopener,noreferrer");
+  };
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[#05070D] pb-24 text-slate-100 sm:pb-0">
-      <Luxury3DBackground />
+    <div className="font-editorial min-h-screen bg-[#08080A] text-[#EEEAE2]">
+      {/* CLEAN STICKY HEADER */}
+      <header className="fixed inset-x-0 top-0 z-40 border-b border-white/[0.07] bg-[#08080A]/80 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
+          <a href="#top" className="flex items-center gap-2.5">
+            <ShadiSnapLogo size="sm" />
+          </a>
 
-      {/* Clean Editorial Glass Navbar */}
-      <header className="sticky top-0 z-40 border-b border-amber-200/10 bg-[#05070D]/80 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <ShadiSnapLogo size={38} showText />
-          <nav className="hidden items-center gap-7 text-xs font-semibold text-slate-300 md:flex">
-            <a href="#workflow" className="transition hover:text-[#FFD54F]">How It Works</a>
-            <a href="#ai-engine" className="transition hover:text-[#FFD54F]">99.8% Face AI</a>
-            <a href="#pricing" className="transition hover:text-[#FFD54F]">Studio Plans</a>
+          <nav className="hidden items-center gap-7 text-sm font-medium text-[#ABA8B1] md:flex">
+            <a href="#features" className="transition hover:text-[#EEEAE2]">
+              Features
+            </a>
+            <a href="#workflow" className="transition hover:text-[#EEEAE2]">
+              How it works
+            </a>
+            <a href="#facematch" className="transition hover:text-[#EEEAE2]">
+              Face Match
+            </a>
+            <a href="#pricing" className="transition hover:text-[#EEEAE2]">
+              Pricing
+            </a>
+            <a href="#faq" className="transition hover:text-[#EEEAE2]">
+              FAQ
+            </a>
           </nav>
+
           <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => navigate("/demo")}
-              className="hidden rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold text-slate-200 transition hover:border-[#FFD54F]/60 hover:text-[#FFD54F] sm:inline-flex"
+            <Link
+              to="/demo"
+              className="hidden rounded-full border border-white/15 px-4 py-2 text-xs font-semibold text-[#EEEAE2] transition hover:border-[#E9CC8E]/50 hover:text-[#E9CC8E] sm:inline-flex"
             >
               Live Demo
-            </button>
+            </Link>
             <button
-              onClick={() => {
-                setSelectedPlan("Free Studio Trial");
-                setShowTrialModal(true);
-              }}
-              className="glow-gold flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#FFD54F] via-amber-300 to-[#F59E0B] px-4 py-2 text-xs font-black text-[#05070D] transition hover:scale-105"
+              type="button"
+              onClick={() => setShowTrialModal(true)}
+              className="btn-champagne rounded-full px-4 py-2 text-xs sm:px-5"
             >
-              <MessageCircle className="h-3.5 w-3.5" />
-              <span>Start Free Trial</span>
+              Start Free Trial
             </button>
           </div>
         </div>
       </header>
 
-      {/* EDITORIAL PHOTOGRAPHY-FIRST HERO */}
-      <section className="relative z-10 mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pt-20">
-        <div className="grid items-center gap-12 lg:grid-cols-12">
-          <div className="lg:col-span-6 text-center lg:text-left animate-fade-up">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#FFD54F]/35 bg-[#FFD54F]/10 px-4 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#FFD54F]">
-              <Crown className="h-3.5 w-3.5" />
-              India's Luxury AI Wedding Delivery Suite
-            </span>
+      {/* 1. SCROLL-DRIVEN LIGHT TABLE + SHADISNAP LOGO FORMATION HERO */}
+      <LightTableHero onOpenTrial={() => setShowTrialModal(true)} />
 
-            <h1 className="font-royal-serif mt-5 text-4xl font-extrabold leading-[1.06] tracking-tight text-white sm:text-5xl lg:text-[3.6rem]">
-              Every guest finds their own photos.{" "}
-              <span className="text-shimmer-gold">Zero scrolling.</span>
-            </h1>
-
-            <p className="mx-auto mt-5 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base lg:mx-0">
-              Thousands of wedding frames, hundreds of guests — delivered in <strong>2 seconds</strong> via{" "}
-              <strong>1 Selfie</strong>. Branded Royal QR Standees, Family PIN Album Selection &{" "}
-              <strong>500+ WhatsApp Studio Leads</strong> per wedding.
-            </p>
-
-            <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center lg:justify-start">
-              <button
-                onClick={() => {
-                  setSelectedPlan("Free Studio Trial");
-                  setShowTrialModal(true);
-                }}
-                className="glow-gold flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#FFD54F] via-amber-300 to-[#F59E0B] px-7 py-4 text-sm font-black text-[#05070D] transition hover:scale-[1.02]"
-              >
-                <Sparkles className="h-4 w-4" />
-                Activate Free Studio Trial
-                <ArrowRight className="h-4 w-4" />
-              </button>
-              <button
-                onClick={() => navigate("/demo")}
-                className="flex items-center justify-center gap-2 rounded-full border border-white/20 bg-white/[0.04] px-7 py-4 text-sm font-bold text-white backdrop-blur-md transition hover:border-[#00E5FF] hover:text-[#00E5FF]"
-              >
-                <Camera className="h-4 w-4 text-[#00E5FF]" />
-                Experience Live Demo
-              </button>
+      {/* 2. QUICK STATS STRIP */}
+      <section className="border-y border-white/[0.07] bg-[#0D0D10]">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 divide-x divide-white/[0.07] md:grid-cols-4">
+          {[
+            { val: "0.3 sec", label: "Selfie photo search" },
+            { val: "100%", label: "Your studio name & logo" },
+            { val: "1-Click", label: "Windows RAW auto-sort" },
+            { val: "Zero App", label: "Opens right in browser" },
+          ].map((s) => (
+            <div key={s.label} className="px-6 py-8 text-center">
+              <div className="text-2xl font-extrabold tracking-tight text-[#E9CC8E] sm:text-3xl">
+                {s.val}
+              </div>
+              <div className="mt-1 text-xs font-medium text-[#ABA8B1] sm:text-sm">{s.label}</div>
             </div>
-
-            {/* Clean Trust Metrics Strip */}
-            <div className="mt-9 grid grid-cols-3 gap-4 border-t border-white/10 pt-6">
-              <div>
-                <p className="font-royal-serif text-2xl font-extrabold text-white sm:text-3xl">99.8%</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">Dual-Engine Face AI</p>
-              </div>
-              <div>
-                <p className="font-royal-serif text-2xl font-extrabold text-[#FFD54F] sm:text-3xl">2 Sec</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">Selfie to HD Gallery</p>
-              </div>
-              <div>
-                <p className="font-royal-serif text-2xl font-extrabold text-[#00E5FF] sm:text-3xl">500+</p>
-                <p className="mt-0.5 text-[11px] text-slate-400">WhatsApp Leads / Event</p>
-              </div>
-            </div>
-          </div>
-
-          {/* INTERACTIVE CAMTOM-BEATING LIVE FACE-MATCH SHOWCASE */}
-          <div className="lg:col-span-6">
-            <div className="relative mx-auto max-w-[460px]">
-              <div className="pointer-events-none absolute -inset-4 rounded-[2.6rem] bg-gradient-to-tr from-[#FFD54F]/20 via-rose-500/15 to-[#00E5FF]/15 blur-2xl" />
-
-              <div className="glass-card relative overflow-hidden rounded-[2.2rem] border border-[#FFD54F]/30 bg-[#090D18]/90 p-5 shadow-[0_32px_90px_rgba(0,0,0,0.85)] sm:p-6">
-                {/* Simulated Wedding Cover Header */}
-                <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#FFD54F]">
-                      Live Guest Experience
-                    </p>
-                    <p className="font-royal-script mt-0.5 text-3xl text-white">♥ Rahul weds Anjali ♥</p>
-                  </div>
-                  <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2.5 py-1 text-[10px] font-extrabold text-emerald-300">
-                    {activeGuest.match} AI Match
-                  </span>
-                </div>
-
-                {/* Tap a Guest Selfie Selector */}
-                <div className="mt-4">
-                  <p className="text-[11px] font-semibold text-slate-400">
-                    Tap any guest selfie to see instant AI filtering:
-                  </p>
-                  <div className="mt-2.5 grid grid-cols-3 gap-2">
-                    {DEMO_GUESTS.map((g) => {
-                      const active = g.id === activeGuestId;
-                      return (
-                        <button
-                          key={g.id}
-                          onClick={() => setActiveGuestId(g.id)}
-                          className={`flex items-center gap-2 rounded-2xl border p-2 text-left transition ${
-                            active
-                              ? "border-[#FFD54F] bg-[#FFD54F]/15 shadow-lg"
-                              : "border-white/10 bg-white/[0.03] hover:border-white/25"
-                          }`}
-                        >
-                          <div
-                            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-black text-white ${g.avatarBg}`}
-                          >
-                            {g.initials}
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-[11px] font-bold text-white">{g.name.split(" ")[0]}</p>
-                            <p className="text-[10px] text-[#FFD54F]">{g.tag}</p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Filtered HD Gallery Grid */}
-                <div className="mt-4 grid grid-cols-2 gap-2.5">
-                  {activeGuest.frames.map((f, idx) => (
-                    <div
-                      key={`${activeGuest.id}-${idx}`}
-                      className={`relative aspect-[4/3] overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br p-3 transition-all duration-300 ${f.tone}`}
-                    >
-                      <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[9px] font-bold text-[#00E5FF] backdrop-blur-md">
-                        <ScanFace className="h-2.5 w-2.5" /> {f.score}
-                      </span>
-                      <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-end justify-between">
-                        <p className="font-royal-serif text-xs font-bold text-white drop-shadow">{f.title}</p>
-                        <span className="rounded-lg bg-black/65 px-2 py-1 text-[9px] font-extrabold text-[#FFD54F]">
-                          HD ↓
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Privacy & Watermark Footer inside Mockup */}
-                <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-[11px]">
-                  <span className="flex items-center gap-1.5 text-slate-300">
-                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                    Selfie never stored • Corner Watermark
-                  </span>
-                  <button
-                    onClick={() => navigate("/demo")}
-                    className="font-extrabold text-[#FFD54F] hover:underline"
-                  >
-                    Try Full Demo →
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+          ))}
         </div>
       </section>
 
-      {/* 6-FRAME EDITORIAL FILM-STRIP WORKFLOW */}
-      <section id="workflow" className="relative z-10 mx-auto max-w-7xl px-4 py-16 sm:px-6">
-        <div className="mx-auto max-w-2xl text-center">
-          <span className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#FFD54F]">
-            Complete Studio Workflow
-          </span>
-          <h2 className="font-royal-serif mt-2 text-3xl font-extrabold text-white sm:text-4xl">
-            Shoot → Share → Select → Sort → Grow
+      {/* 3. COLOR-CODED FEATURES SECTION */}
+      <section id="features" className="mx-auto max-w-7xl px-5 py-20 sm:px-8 sm:py-28">
+        <div className="max-w-2xl">
+          <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#E9CC8E]">Features</p>
+          <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#EEEAE2] sm:text-5xl">
+            Everything a wedding studio needs. One place.
           </h2>
-          <p className="mt-3 text-sm text-slate-400">
-            One platform that handles guest delivery, couple album selection, Lightroom sorting & future wedding bookings.
+          <p className="mt-4 text-base text-[#ABA8B1] sm:text-lg">
+            No complicated setup, no confusing menus. Every tool is built to save your editing hours
+            and make your clients love your delivery.
           </p>
         </div>
 
-        <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {WORKFLOW_STEPS.map((step) => {
-            const Icon = step.icon;
+        {/* ColorChecker Category Filter Pills */}
+        <div className="mt-8 flex flex-wrap gap-2">
+          {FEATURE_TABS.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                  active
+                    ? "border-[#E9CC8E]/60 bg-[#18181D] text-[#EEEAE2]"
+                    : "border-white/10 bg-[#121216] text-[#ABA8B1] hover:border-white/20 hover:text-[#EEEAE2]"
+                }`}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ backgroundColor: tab.color }}
+                />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Clean Feature Cards Grid */}
+        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {visibleFeatures.map((f) => {
+            const Icon = f.icon;
             return (
               <div
-                key={step.num}
-                className="glass-card group rounded-3xl border border-white/10 p-6 transition hover:-translate-y-1 hover:border-[#FFD54F]/40"
+                key={f.title}
+                className="group relative overflow-hidden rounded-2xl border border-white/[0.08] bg-[#121216] p-6 transition hover:border-white/20 hover:bg-[#16161C]"
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
-                    <Icon className={`h-5 w-5 ${step.color}`} />
-                  </div>
-                  <span className="font-royal-serif text-2xl font-extrabold text-white/15 group-hover:text-[#FFD54F]/40">
-                    {step.num}
-                  </span>
+                <div
+                  className="absolute inset-x-0 top-0 h-[3px] opacity-85"
+                  style={{ backgroundColor: f.color }}
+                />
+                <div
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10"
+                  style={{ backgroundColor: `${f.color}18`, color: f.color }}
+                >
+                  <Icon className="h-5 w-5" />
                 </div>
-                <h3 className="mt-4 text-base font-bold text-white">{step.title}</h3>
-                <p className="mt-2 text-xs leading-relaxed text-slate-400">{step.desc}</p>
+                <h3 className="mt-5 text-lg font-bold text-[#EEEAE2]">{f.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#ABA8B1]">{f.desc}</p>
               </div>
             );
           })}
         </div>
       </section>
 
-      {/* DUAL-ENGINE 99.8% AI & PRIVACY ARCHITECTURE STRIP */}
-      <section id="ai-engine" className="relative z-10 mx-auto max-w-7xl px-4 py-10 sm:px-6">
-        <div className="glass-card rounded-[2.2rem] border border-[#FFD54F]/25 bg-gradient-to-br from-[#0E1322] via-[#090D18] to-[#120A14] p-7 sm:p-10">
-          <div className="grid items-center gap-8 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#00E5FF]/35 bg-[#00E5FF]/10 px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest text-[#00E5FF]">
-                <Layers className="h-3 w-3" /> Dual-Engine Pro AI
-              </span>
-              <h2 className="font-royal-serif mt-3 text-2xl font-extrabold text-white sm:text-3xl">
-                Built for Indian Weddings — Dim Halls, Jewellery, Side Poses & 30-Person Groups
-              </h2>
-              <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                Powered by <strong>AWS Rekognition (99.8% accuracy)</strong> with{" "}
-                <strong>InsightFace 512-d backup</strong>. Every guest photo matches accurately without mixing up relatives, while raw selfies are discarded immediately after matching.
-              </p>
-            </div>
-            <div className="lg:col-span-5 grid grid-cols-2 gap-3">
-              {[
-                { label: "Zero App Install", sub: "Works in Chrome & Safari" },
-                { label: "100 Faces / Photo", sub: "Catches back-row guests" },
-                { label: "Direct HD Save", sub: "No messy ZIP files" },
-                { label: "Studio Watermark", sub: "1-click ON / OFF" },
-              ].map((item) => (
-                <div key={item.label} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                  <CheckCircle2 className="h-4 w-4 text-[#FFD54F]" />
-                  <p className="mt-2 text-xs font-bold text-white">{item.label}</p>
-                  <p className="mt-0.5 text-[11px] text-slate-400">{item.sub}</p>
+      {/* 4. SIX-STEP FILM-STRIP WORKFLOW */}
+      <section
+        id="workflow"
+        className="border-y border-white/[0.07] bg-[#0D0D10] px-5 py-20 sm:px-8 sm:py-28"
+      >
+        <div className="mx-auto max-w-7xl">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#E9CC8E]">
+              How it works
+            </p>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#EEEAE2] sm:text-5xl">
+              One wedding. Six simple steps.
+            </h2>
+            <p className="mt-4 text-base text-[#ABA8B1] sm:text-lg">
+              From the first upload to the final printed album, every step flows cleanly without
+              chasing clients on WhatsApp.
+            </p>
+          </div>
+
+          <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {WORKFLOW_STEPS.map((st) => (
+              <div
+                key={st.num}
+                className="rounded-2xl border border-white/[0.08] bg-[#121216] p-6 transition hover:border-white/15"
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className="text-xs font-extrabold tracking-widest"
+                    style={{ color: st.color }}
+                  >
+                    FRAME {st.num}
+                  </span>
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: st.color }}
+                  />
                 </div>
-              ))}
+                <h3 className="mt-4 text-lg font-bold text-[#EEEAE2]">{st.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[#ABA8B1]">{st.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 5. INTERACTIVE LIVE FACE-MATCH PREVIEW */}
+      <section id="facematch" className="mx-auto max-w-7xl px-5 py-20 sm:px-8 sm:py-28">
+        <div className="grid items-center gap-10 lg:grid-cols-12">
+          <div className="lg:col-span-5">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#B57BFF]/30 bg-[#B57BFF]/10 px-3.5 py-1 text-xs font-bold text-[#B57BFF]">
+              <ScanFace className="h-3.5 w-3.5" />
+              Selfie Face Match
+            </span>
+            <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-[#EEEAE2] sm:text-4xl">
+              Every guest finds their own photos. Zero scrolling.
+            </h2>
+            <p className="mt-4 text-base leading-relaxed text-[#ABA8B1]">
+              Nobody wants to scroll through 2,500 wedding photos to find 12 pictures of themselves.
+              Tap any person below to see how fast ShadiSnap filters their exact photos.
+            </p>
+
+            <div className="mt-7 flex flex-wrap gap-2.5">
+              {SAMPLE_PEOPLE.map((person) => {
+                const active = selectedPerson === person.id;
+                return (
+                  <button
+                    key={person.id}
+                    type="button"
+                    onClick={() => setSelectedPerson(person.id)}
+                    className={`rounded-xl border px-4 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                      active
+                        ? "border-[#E9CC8E] bg-[#E9CC8E]/12 text-[#EEEAE2]"
+                        : "border-white/10 bg-[#121216] text-[#ABA8B1] hover:border-white/25"
+                    }`}
+                  >
+                    <div>{person.label}</div>
+                    <div className="mt-0.5 text-[11px] text-[#807E87]">
+                      {person.count} photos{person.match ? ` · ${person.match} match` : ""}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-7">
+              <Link
+                to="/demo"
+                className="inline-flex items-center gap-2 text-sm font-bold text-[#E9CC8E] hover:underline"
+              >
+                Try the full interactive demo <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7">
+            <div className="rounded-3xl border border-white/[0.08] bg-[#121216] p-4 sm:p-6">
+              <div className="mb-4 flex items-center justify-between text-xs text-[#ABA8B1]">
+                <span className="font-semibold text-[#EEEAE2]">
+                  Showing {matchedPhotos.length} matched photos
+                </span>
+                <span className="rounded-full bg-[#4ADE80]/15 px-2.5 py-1 font-semibold text-[#4ADE80]">
+                  Matched in 0.3 sec
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {matchedPhotos.map((ph) => (
+                  <div
+                    key={ph.id}
+                    className="group relative aspect-[4/5] overflow-hidden rounded-2xl border border-white/10 bg-[#18181D]"
+                  >
+                    <img
+                      src={ph.img}
+                      alt={ph.event}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/35 to-transparent p-3">
+                      <div className="text-xs font-bold text-white">{ph.event}</div>
+                      {selectedPerson !== "all" && (
+                        <div className="text-[11px] font-semibold text-[#E9CC8E]">
+                          {ph.score} Match
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* TRANSPARENT STUDIO PRICING & ROI */}
-      <section id="pricing" className="relative z-10 mx-auto max-w-5xl px-4 py-16 sm:px-6">
+      {/* 6. HONEST COMPARISON SECTION */}
+      <section className="border-y border-white/[0.07] bg-[#0D0D10] px-5 py-20 sm:px-8 sm:py-28">
+        <div className="mx-auto max-w-5xl">
+          <div className="text-center">
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#4ADE80]">
+              Why switch
+            </p>
+            <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#EEEAE2] sm:text-5xl">
+              Leave pen drives & messy Drive links behind.
+            </h2>
+          </div>
+
+          <div className="mt-12 overflow-hidden rounded-3xl border border-white/[0.09] bg-[#121216]">
+            <div className="grid grid-cols-3 border-b border-white/[0.08] bg-[#18181D] px-5 py-4 text-xs font-bold uppercase tracking-wider text-[#ABA8B1] sm:px-7">
+              <div>What matters</div>
+              <div className="text-[#E9CC8E]">ShadiSnap AI</div>
+              <div>Drive / Pen Drive</div>
+            </div>
+            {[
+              ["Guest finds own photos", "1 selfie · 0.3 seconds", "Scrolls 2,000+ photos"],
+              ["Couple album selection", "Heart tap on phone", "Pen drive + handwritten list"],
+              ["Sorting RAW files", "1-click Windows .BAT", "4–6 hours manual search"],
+              ["Studio branding", "Your logo & WhatsApp button", "No studio branding"],
+              ["New wedding leads", "Every guest sees your studio", "Zero leads"],
+            ].map(([label, good, bad]) => (
+              <div
+                key={label}
+                className="grid grid-cols-3 items-center gap-3 border-b border-white/[0.06] px-5 py-4 text-xs last:border-b-0 sm:px-7 sm:text-sm"
+              >
+                <div className="font-semibold text-[#EEEAE2]">{label}</div>
+                <div className="font-semibold text-[#4ADE80]">{good}</div>
+                <div className="text-[#807E87]">{bad}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 7. SIMPLE, HONEST PRICING */}
+      <section id="pricing" className="mx-auto max-w-5xl px-5 py-20 sm:px-8 sm:py-28">
         <div className="text-center">
-          <span className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#FFD54F]">
-            Simple Annual Studio Plans
-          </span>
-          <h2 className="font-royal-serif mt-2 text-3xl font-extrabold text-white sm:text-4xl">
-            1 Wedding Lead Pays for 10 Years of ShadiSnap
+          <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#E9CC8E]">Pricing</p>
+          <h2 className="mt-3 text-3xl font-extrabold tracking-tight text-[#EEEAE2] sm:text-5xl">
+            Simple, honest pricing.
           </h2>
+          <p className="mx-auto mt-3 max-w-xl text-base text-[#ABA8B1]">
+            Start with a free trial on your next wedding. Upgrade only when your studio loves it.
+          </p>
         </div>
 
-        <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2">
-          {/* Starter Studio */}
-          <div className="glass-card rounded-3xl border border-white/15 p-7">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-400">Starter Studio</p>
-            <div className="mt-3 flex items-baseline gap-1">
-              <span className="font-royal-serif text-4xl font-extrabold text-white">₹1,999</span>
-              <span className="text-xs text-slate-400">/ year</span>
+        <div className="mt-12 grid gap-6 md:grid-cols-2">
+          {/* Starter Plan */}
+          <div className="flex flex-col justify-between rounded-3xl border border-white/[0.09] bg-[#121216] p-7 sm:p-8">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-[#ABA8B1]">
+                Starter Studio
+              </span>
+              <div className="mt-3 flex items-baseline gap-1.5">
+                <span className="text-4xl font-extrabold text-[#EEEAE2]">₹1,999</span>
+                <span className="text-sm text-[#807E87]">/ year</span>
+              </div>
+              <p className="mt-2 text-sm text-[#ABA8B1]">
+                Great for solo photographers starting digital wedding delivery.
+              </p>
+
+              <ul className="mt-6 space-y-3 text-sm text-[#CFCBC3]">
+                {[
+                  "Up to 10 weddings per year",
+                  "Selfie Face Match for all guests",
+                  "Couple phone album selection",
+                  "Royal QR Standee generator",
+                  "1-Click Windows RAW .BAT sorter",
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#4ADE80]" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <p className="mt-2 text-xs text-slate-400">Perfect for growing wedding photographers.</p>
-            <ul className="mt-6 space-y-2.5 text-xs text-slate-200">
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> AI Face Recognition & Guest Selfie Portal</li>
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Royal QR Standee Designer (6 Fonts, 3 Themes)</li>
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Unlimited Couple Album Selection + .BAT Sorter</li>
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Studio Logo, Watermark & WhatsApp Lead Capture</li>
-            </ul>
+
             <button
+              type="button"
               onClick={() => {
                 setSelectedPlan("Starter Studio (₹1,999/yr)");
                 setShowTrialModal(true);
               }}
-              className="mt-7 w-full rounded-2xl border border-[#FFD54F]/50 bg-[#FFD54F]/10 py-3.5 text-xs font-extrabold text-[#FFD54F] transition hover:bg-[#FFD54F] hover:text-[#05070D]"
+              className="mt-8 w-full rounded-full border border-white/15 bg-[#18181D] py-3.5 text-sm font-bold text-[#EEEAE2] transition hover:border-[#E9CC8E]/50 hover:text-[#E9CC8E]"
             >
-              Get Starter Plan
+              Start Free Trial
             </button>
           </div>
 
-          {/* Pro Unlimited Studio */}
-          <div className="glass-card relative rounded-3xl border-2 border-[#FFD54F] bg-gradient-to-b from-[#FFD54F]/10 to-transparent p-7 shadow-2xl">
-            <span className="absolute right-5 top-5 inline-flex items-center gap-1 rounded-full bg-[#FFD54F] px-3 py-1 text-[10px] font-black text-[#05070D]">
-              <Star className="h-3 w-3 fill-[#05070D]" /> MOST POPULAR
+          {/* Pro Unlimited Plan */}
+          <div className="relative flex flex-col justify-between rounded-3xl border border-[#E9CC8E]/50 bg-gradient-to-b from-[#1A1814] to-[#121216] p-7 shadow-[0_20px_60px_rgba(233,204,142,0.1)] sm:p-8">
+            <span className="absolute right-6 top-6 rounded-full bg-[#E9CC8E] px-3 py-1 text-[11px] font-extrabold text-[#15110A]">
+              MOST POPULAR
             </span>
-            <p className="text-xs font-extrabold uppercase tracking-wider text-[#FFD54F]">Pro Unlimited Studio</p>
-            <div className="mt-3 flex items-baseline gap-1">
-              <span className="font-royal-serif text-4xl font-extrabold text-white">₹4,999</span>
-              <span className="text-xs text-slate-400">/ year</span>
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-[#E9CC8E]">
+                Pro Unlimited Studio
+              </span>
+              <div className="mt-3 flex items-baseline gap-1.5">
+                <span className="text-4xl font-extrabold text-[#EEEAE2]">₹4,999</span>
+                <span className="text-sm text-[#807E87]">/ year</span>
+              </div>
+              <p className="mt-2 text-sm text-[#ABA8B1]">
+                Built for busy wedding studios delivering shoots every season.
+              </p>
+
+              <ul className="mt-6 space-y-3 text-sm text-[#EEEAE2]">
+                {[
+                  "Unlimited weddings & unlimited guests",
+                  "Ultra-fast 99.8% cloud Face Match",
+                  "100% your studio logo & custom watermark",
+                  "Direct WhatsApp booking leads from guests",
+                  "Edit requests + Family PIN privacy lock",
+                  "Priority WhatsApp setup & support",
+                ].map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#E9CC8E]" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <p className="mt-2 text-xs text-slate-300">For high-volume wedding teams & studios.</p>
-            <ul className="mt-6 space-y-2.5 text-xs text-slate-100">
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-[#FFD54F]" /> Everything in Starter + Unlimited Weddings</li>
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-[#FFD54F]" /> Priority AWS Rekognition 99.8% Cloud AI</li>
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-[#FFD54F]" /> Custom Cloudinary / Drive Storage Connect</li>
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-[#FFD54F]" /> Dedicated Onboarding & WhatsApp Support</li>
-            </ul>
+
             <button
+              type="button"
               onClick={() => {
-                setSelectedPlan("Pro Unlimited Studio (₹4,999/yr)");
+                setSelectedPlan("Pro Unlimited (₹4,999/yr)");
                 setShowTrialModal(true);
               }}
-              className="glow-gold mt-7 w-full rounded-2xl bg-gradient-to-r from-[#FFD54F] via-amber-300 to-[#F59E0B] py-3.5 text-xs font-black text-[#05070D] transition hover:scale-[1.02]"
+              className="btn-champagne mt-8 w-full rounded-full py-3.5 text-sm"
             >
-              Activate Pro Studio
+              Get Pro Free Trial
             </button>
           </div>
         </div>
       </section>
 
-      <footer className="relative z-10 border-t border-white/10 py-8 text-center text-xs text-slate-500">
-        <span>© {new Date().getFullYear()} ShadiSnap AI • NexaFlow Studio • WhatsApp +91 97977 11207</span>
-        <button
-          onClick={() => navigate("/hq-nexaflow")}
-          aria-label="HQ"
-          className="ml-3 inline-flex items-center text-slate-700 transition hover:text-slate-400"
-        >
-          <Lock className="h-3 w-3" />
-        </button>
+      {/* 8. PLAIN-LANGUAGE FAQ */}
+      <section
+        id="faq"
+        className="border-t border-white/[0.07] bg-[#0D0D10] px-5 py-20 sm:px-8 sm:py-24"
+      >
+        <div className="mx-auto max-w-3xl">
+          <div className="text-center">
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-[#E9CC8E]">FAQ</p>
+            <h2 className="mt-3 text-3xl font-extrabold text-[#EEEAE2] sm:text-4xl">
+              Questions, answered.
+            </h2>
+          </div>
+
+          <div className="mt-10 divide-y divide-white/[0.08] rounded-2xl border border-white/[0.08] bg-[#121216]">
+            {FAQS.map((item, idx) => {
+              const isOpen = openFaq === idx;
+              return (
+                <div key={item.q}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                    className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left"
+                  >
+                    <span className="text-sm font-bold text-[#EEEAE2] sm:text-base">{item.q}</span>
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-[#E9CC8E] transition-transform ${
+                        isOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-6 pb-5 text-sm leading-relaxed text-[#ABA8B1]">{item.a}</div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 9. FINAL CTA */}
+      <section className="px-5 py-20 text-center sm:px-8">
+        <div className="mx-auto max-w-3xl rounded-3xl border border-[#E9CC8E]/25 bg-gradient-to-b from-[#161410] to-[#101014] px-6 py-14 sm:px-12">
+          <Camera className="mx-auto h-9 w-9 text-[#E9CC8E]" />
+          <h2 className="mt-4 text-3xl font-extrabold text-[#EEEAE2] sm:text-4xl">
+            Your next wedding, handled.
+          </h2>
+          <p className="mx-auto mt-3 max-w-lg text-sm text-[#ABA8B1] sm:text-base">
+            Give your couples a royal gallery, save 5 hours of RAW sorting, and turn every wedding
+            guest into your next studio booking.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">
+            <button
+              type="button"
+              onClick={() => setShowTrialModal(true)}
+              className="btn-champagne inline-flex items-center gap-2 rounded-full px-7 py-3.5 text-sm"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Activate Free Trial on WhatsApp
+            </button>
+            <Link
+              to="/demo"
+              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#121216] px-7 py-3.5 text-sm font-semibold text-[#EEEAE2] transition hover:border-[#E9CC8E]/50"
+            >
+              <Play className="h-4 w-4" />
+              Try Interactive Demo
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* FOOTER */}
+      <footer className="border-t border-white/[0.07] bg-[#08080A] px-5 py-10 text-xs text-[#807E87] sm:px-8">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
+          <div className="flex items-center gap-3">
+            <ShadiSnapLogo size="sm" />
+            <span>· by NexaFlow Studio</span>
+          </div>
+          <div className="flex items-center gap-6">
+            <Link to="/demo" className="hover:text-[#EEEAE2]">
+              Live Demo
+            </Link>
+            <a
+              href={`https://wa.me/${WHATSAPP_NUMBER}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[#EEEAE2]"
+            >
+              WhatsApp Support
+            </a>
+            <span>© {new Date().getFullYear()} ShadiSnap AI</span>
+          </div>
+        </div>
       </footer>
 
-      {/* Mobile Sticky Action Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 flex items-center gap-2 border-t border-amber-400/20 bg-[#05070D]/95 p-3 backdrop-blur-xl sm:hidden">
-        <button
-          onClick={() => navigate("/demo")}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-white/20 bg-white/5 py-3 text-xs font-bold text-white"
-        >
-          <Camera className="h-4 w-4 text-[#00E5FF]" />
-          Live Demo
-        </button>
-        <button
-          onClick={() => {
-            setSelectedPlan("Free Studio Trial");
-            setShowTrialModal(true);
-          }}
-          className="glow-gold flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#FFD54F] to-amber-400 py-3 text-xs font-black text-[#05070D]"
-        >
-          <MessageCircle className="h-4 w-4" />
-          Free Trial
-        </button>
-      </div>
-
-      {/* Free Trial / Plan Activation Modal */}
+      {/* WHATSAPP FREE TRIAL MODAL */}
       {showTrialModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-          <div className="glass-card w-full max-w-md rounded-3xl border border-[#FFD54F]/40 p-6">
-            <div className="flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
+          <div className="relative w-full max-w-md rounded-3xl border border-[#E9CC8E]/30 bg-[#121216] p-6 shadow-2xl sm:p-7">
+            <button
+              type="button"
+              onClick={() => setShowTrialModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1.5 text-[#807E87] hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E9CC8E]/15 px-3 py-1 text-xs font-bold text-[#E9CC8E]">
+              <Sparkles className="h-3.5 w-3.5" />
+              Free Studio Trial
+            </div>
+            <h3 className="mt-3 text-xl font-extrabold text-[#EEEAE2]">
+              Activate your studio in 2 minutes
+            </h3>
+            <p className="mt-1 text-sm text-[#ABA8B1]">
+              Enter your studio name and message us on WhatsApp — we will create your private studio
+              link right away.
+            </p>
+
+            <div className="mt-5 space-y-3.5">
               <div>
-                <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#FFD54F]">
-                  {selectedPlan}
-                </p>
-                <h3 className="font-royal-serif mt-0.5 text-xl font-extrabold text-white">
-                  Activate Your Studio Portal
-                </h3>
+                <label className="mb-1.5 block text-xs font-semibold text-[#ABA8B1]">
+                  Your Studio Name
+                </label>
+                <input
+                  type="text"
+                  value={studioName}
+                  onChange={(e) => setStudioName(e.target.value)}
+                  placeholder="e.g. Royal Lens Photography"
+                  className="w-full rounded-xl border border-white/15 bg-[#08080A] px-4 py-3 text-sm text-[#EEEAE2] placeholder-[#6B6972] focus:border-[#E9CC8E] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-[#ABA8B1]">City</label>
+                <input
+                  type="text"
+                  value={studioCity}
+                  onChange={(e) => setStudioCity(e.target.value)}
+                  placeholder="e.g. Hisar, Jaipur, Delhi"
+                  className="w-full rounded-xl border border-white/15 bg-[#08080A] px-4 py-3 text-sm text-[#EEEAE2] placeholder-[#6B6972] focus:border-[#E9CC8E] focus:outline-none"
+                />
               </div>
               <button
-                onClick={() => setShowTrialModal(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                openWhatsApp();
-              }}
-              className="mt-5 space-y-3.5"
-            >
-              <input
-                required
-                placeholder="Your Studio Name (e.g., Royal Films)"
-                value={trialStudio}
-                onChange={(e) => setTrialStudio(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-[#FFD54F]"
-              />
-              <input
-                required
-                placeholder="City (e.g., Hisar, Jaipur, Delhi)"
-                value={trialCity}
-                onChange={(e) => setTrialCity(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-[#FFD54F]"
-              />
-              <button
-                type="submit"
-                className="glow-gold flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#FFD54F] to-amber-400 py-3.5 text-sm font-black text-[#05070D]"
+                type="button"
+                onClick={() => openWhatsAppTrial(selectedPlan)}
+                className="btn-champagne mt-2 flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm"
               >
                 <MessageCircle className="h-4 w-4" />
-                Continue on WhatsApp (+91 97977 11207)
+                Continue on WhatsApp
               </button>
-            </form>
+            </div>
           </div>
         </div>
       )}

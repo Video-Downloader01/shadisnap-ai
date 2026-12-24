@@ -1,6 +1,6 @@
 // Frontend Client for ShadiSnap Dual-Engine AI:
 // Primary: AWS Rekognition (/api/rekognition — 99.8% accuracy, 0.3s cloud scan, up to 100 faces/photo)
-// Backup: InsightFace 512-d API (VITE_INSIGHTFACE_API_URL) or Browser AI Fallback
+// Backup: Browser AI Fallback
 
 let cachedStatus = null;
 
@@ -13,14 +13,10 @@ export async function getCloudAIStatus(force = false) {
     cachedStatus = {
       awsEnabled: Boolean(json.enabled),
       region: json.region || "ap-south-1",
-      insightBackupUrl: (import.meta.env.VITE_INSIGHTFACE_API_URL || "").trim(),
+      provider: json.provider || "browser-fallback",
     };
   } catch {
-    cachedStatus = {
-      awsEnabled: false,
-      region: "ap-south-1",
-      insightBackupUrl: (import.meta.env.VITE_INSIGHTFACE_API_URL || "").trim(),
-    };
+    cachedStatus = { awsEnabled: false, region: "ap-south-1", provider: "browser-fallback" };
   }
   return cachedStatus;
 }
@@ -39,7 +35,7 @@ export async function indexPhotoInAwsRekognition(weddingId, photoId, imageUrl) {
   return res.json();
 }
 
-export async function searchSelfieInAwsRekognition(weddingId, selfieDataUrl, threshold = 90) {
+export async function searchSelfieInAwsRekognition(weddingId, selfieDataUrl, threshold = 82) {
   const res = await fetch("/api/rekognition", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -61,6 +57,6 @@ export async function deleteWeddingAwsCollection(weddingId) {
       body: JSON.stringify({ action: "delete-collection", weddingId }),
     });
   } catch {
-    // ignore if AWS not enabled
+    // Ignore cleanup errors
   }
 }

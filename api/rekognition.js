@@ -1,6 +1,6 @@
 // Zero-Dependency AWS Rekognition Serverless API (Vercel Node.js Runtime)
 // Uses native Node crypto AWS Signature V4 — ZERO npm packages required!
-// Actions: status | index | search | delete-collection
+// Tuned for Indian Weddings: QualityFilter "NONE" (indexes candid/group/dim faces) + 82% default threshold
 import crypto from "crypto";
 
 const SERVICE = "rekognition";
@@ -146,7 +146,7 @@ export default async function handler(req, res) {
     const { action, weddingId, photoId, imageUrl, imageBase64, threshold } = body;
     const collectionId = toCollectionId(weddingId);
 
-    // 1. INDEX FACES (up to 100 faces per group photo in ~0.3s, 99.8% accuracy!)
+    // 1. INDEX FACES (QualityFilter: "NONE" captures far group shots, side poses, and dim stage lighting!)
     if (action === "index") {
       if (!weddingId || !photoId || (!imageUrl && !imageBase64)) {
         return res.status(400).json({ ok: false, error: "Missing weddingId, photoId, or image" });
@@ -162,7 +162,7 @@ export default async function handler(req, res) {
         ExternalImageId: safeExtId,
         Image: { Bytes: bytes },
         MaxFaces: 100,
-        QualityFilter: "AUTO",
+        QualityFilter: "NONE",
         DetectionAttributes: [],
       });
 
@@ -170,13 +170,13 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, faceCount });
     }
 
-    // 2. SEARCH SELFIE (99.8% exact match across entire wedding collection in ~0.2s!)
+    // 2. SEARCH SELFIE (Default 82% tuned for Indian wedding lighting & angles; 72% for Show More)
     if (action === "search") {
       if (!weddingId || !imageBase64) {
         return res.status(400).json({ ok: false, error: "Missing weddingId or selfie imageBase64" });
       }
       const bytes = stripDataUrlPrefix(imageBase64);
-      const minSimilarity = typeof threshold === "number" ? threshold : 90;
+      const minSimilarity = typeof threshold === "number" ? threshold : 82;
 
       try {
         const out = await callAwsRekognition("SearchFacesByImage", {
@@ -186,11 +186,10 @@ export default async function handler(req, res) {
           MaxFaces: 4000,
         });
 
-        // Deduplicate by photoId (ExternalImageId), keeping highest similarity per photo
         const photoScoreMap = new Map();
         for (const m of out.FaceMatches || []) {
           const pid = m.Face?.ExternalImageId;
-          const sim = Math.round(m.Similarity || 95);
+          const sim = Math.round(m.Similarity || 90);
           if (pid && (!photoScoreMap.has(pid) || sim > photoScoreMap.get(pid))) {
             photoScoreMap.set(pid, sim);
           }
@@ -208,7 +207,7 @@ export default async function handler(req, res) {
         if (err.awsType === "InvalidParameterException") {
           return res.status(200).json({
             ok: false,
-            error: "Chehra saaf detect nahi hua — seedha camera me dekh kar clear selfie lein.",
+            error: "Face not clearly detected — please take a clear front-facing selfie.",
           });
         }
         throw err;

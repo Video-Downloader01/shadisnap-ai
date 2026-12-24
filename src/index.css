@@ -3,15 +3,37 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    background-color: #050811;
-    background-image:
-      radial-gradient(circle at 15% 10%, rgba(0, 229, 255, 0.12), transparent 36%),
-      radial-gradient(circle at 85% 85%, rgba(255, 213, 79, 0.12), transparent 40%),
-      radial-gradient(circle at 50% 45%, rgba(99, 102, 241, 0.08), transparent 55%);
-    background-attachment: fixed;
-    font-family: "Inter", system-ui, -apple-system, sans-serif;
+  :root {
+    --ss-bg: #08080a;
+    --ss-bg2: #0d0d10;
+    --ss-panel: #121216;
+    --ss-panel2: #18181d;
+    --ss-line: rgba(255, 255, 255, 0.08);
+    --ss-line2: rgba(255, 255, 255, 0.14);
+    --ss-text: #eeeae2;
+    --ss-sec: #aba8b1;
+    --ss-mute: #807e87;
+    --ss-gold: #e9cc8e;
+    --ss-gold2: #c99a4b;
   }
+
+  html {
+    scroll-behavior: smooth;
+    scrollbar-color: #2a2a31 #08080a;
+    scrollbar-width: thin;
+  }
+
+  body {
+    background-color: #08080a;
+    color: #eeeae2;
+    font-family: "Manrope", "Inter", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-editorial {
+  font-family: "Manrope", system-ui, -apple-system, sans-serif;
 }
 
 /* 6 Royal Couple Calligraphy Font Classes */
@@ -22,28 +44,78 @@
 .font-royal-serif { font-family: "Playfair Display", Georgia, serif; }
 .font-royal-signature { font-family: "Sacramento", cursive; }
 
-/* 3D Perspective Stage */
-.stage-3d {
-  perspective: 1400px;
+/* Viewfinder corner crop-marks around hero highlight phrase */
+.frame-word {
+  position: relative;
+  display: inline-block;
+  padding: 0.04em 0.24em 0.08em;
+  background: linear-gradient(100deg, #fff0cc 0%, #e9cc8e 48%, #c99a4b 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.frame-word i {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-color: rgba(233, 204, 142, 0.78);
+  border-style: solid;
+  pointer-events: none;
+}
+.frame-word i:nth-child(1) { top: 2px; left: 0; border-width: 1.5px 0 0 1.5px; }
+.frame-word i:nth-child(2) { top: 2px; right: 0; border-width: 1.5px 1.5px 0 0; }
+.frame-word i:nth-child(3) { bottom: 2px; left: 0; border-width: 0 0 1.5px 1.5px; }
+.frame-word i:nth-child(4) { bottom: 2px; right: 0; border-width: 0 1.5px 1.5px 0; }
+
+/* Light table top hairline ruler */
+.lt-ruler {
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(233, 204, 142, 0.22) 0px,
+      rgba(233, 204, 142, 0.22) 1px,
+      transparent 1px,
+      transparent 80px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgba(255, 255, 255, 0.09) 0px,
+      rgba(255, 255, 255, 0.09) 1px,
+      transparent 1px,
+      transparent 16px
+    );
+  background-size: 100% 10px, 100% 5px;
+  background-repeat: no-repeat;
+  background-position: top left;
 }
 
-.preserve-3d {
-  transform-style: preserve-3d;
+/* Champagne gold primary button */
+.btn-champagne {
+  background: linear-gradient(100deg, #fff0cc 0%, #e9cc8e 48%, #c99a4b 100%);
+  color: #15110a;
+  font-weight: 700;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, filter 0.2s ease;
+}
+.btn-champagne:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 32px rgba(233, 204, 142, 0.26);
+  filter: brightness(1.04);
 }
 
+/* 3D Perspective Stage (used in Dashboard/Demo/GuestPortal) */
+.stage-3d { perspective: 1400px; }
+.preserve-3d { transform-style: preserve-3d; }
 .depth-20 { transform: translateZ(20px); }
 .depth-40 { transform: translateZ(40px); }
 .depth-65 { transform: translateZ(65px); }
 
-/* Animated 3D Perspective Floor Grid */
 .cyber-grid-3d {
   background-image:
-    linear-gradient(to right, rgba(0, 229, 255, 0.12) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 213, 79, 0.1) 1px, transparent 1px);
+    linear-gradient(to right, rgba(233, 204, 142, 0.1) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(233, 204, 142, 0.07) 1px, transparent 1px);
   background-size: 64px 64px;
   transform: perspective(700px) rotateX(68deg);
   transform-origin: center top;
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9), transparent 82%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent 82%);
   animation: gridScroll 16s linear infinite;
 }
 
@@ -53,55 +125,27 @@
 }
 
 .glass-card {
-  background: linear-gradient(145deg, rgba(15, 23, 42, 0.86), rgba(8, 13, 26, 0.82));
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: linear-gradient(145deg, rgba(22, 22, 28, 0.9), rgba(13, 13, 17, 0.88));
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
               border-color 0.25s ease,
               box-shadow 0.25s ease;
 }
 
 .glass-card:hover {
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.5);
 }
 
-.glow-cyan {
-  box-shadow: 0 0 28px rgba(0, 229, 255, 0.32);
-}
+.glow-cyan { box-shadow: 0 0 28px rgba(0, 229, 255, 0.26); }
+.glow-gold { box-shadow: 0 0 28px rgba(233, 204, 142, 0.28); }
 
-.glow-gold {
-  box-shadow: 0 0 28px rgba(255, 213, 79, 0.34);
-}
-
-@keyframes orbitCW {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes orbitCCW {
-  from { transform: rotate(360deg); }
-  to { transform: rotate(0deg); }
-}
-
-@keyframes pulseSoft {
-  0%, 100% { transform: scale(1); filter: brightness(1); }
-  50% { transform: scale(1.06); filter: brightness(1.16); }
-}
-
-@keyframes fadeUp {
-  from { opacity: 0; transform: translateY(18px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes float3D {
-  0%, 100% { transform: translateY(0px) rotateZ(0deg); }
-  50% { transform: translateY(-14px) rotateZ(0.8deg); }
-}
-
-@keyframes shimmerGold {
-  0% { background-position: -200% center; }
-  100% { background-position: 200% center; }
-}
+@keyframes orbitCW { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes orbitCCW { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+@keyframes pulseSoft { 0%, 100% { transform: scale(1); filter: brightness(1); } 50% { transform: scale(1.05); filter: brightness(1.12); } }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes float3D { 0%, 100% { transform: translateY(0px) rotateZ(0deg); } 50% { transform: translateY(-10px) rotateZ(0.6deg); } }
+@keyframes shimmerGold { 0% { background-position: -200% center; } 100% { background-position: 200% center; } }
 
 .animate-orbit-cw { animation: orbitCW 3.2s linear infinite; }
 .animate-orbit-ccw { animation: orbitCCW 4.6s linear infinite; }
@@ -110,7 +154,7 @@
 .animate-float-slow { animation: float3D 6s ease-in-out infinite; }
 
 .text-shimmer-gold {
-  background: linear-gradient(90deg, #FFD54F 0%, #FFF9DB 35%, #00E5FF 65%, #FFD54F 100%);
+  background: linear-gradient(90deg, #fff0cc 0%, #e9cc8e 40%, #c99a4b 70%, #fff0cc 100%);
   background-size: 220% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -118,10 +162,7 @@
 }
 
 @media print {
-  * {
-    -webkit-print-color-adjust: exact !important;
-    print-color-adjust: exact !important;
-  }
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   body * { visibility: hidden; }
   #qr-standee-print, #qr-standee-print * { visibility: visible; }
   #qr-standee-print {
