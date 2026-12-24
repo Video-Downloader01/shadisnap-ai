@@ -247,6 +247,9 @@ export default function SuperAdmin() {
                 <span className="hidden rounded-full border border-[#FFD54F]/30 bg-[#FFD54F]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFD54F] sm:inline-block">
                   {adminCfg?.brandName}
                 </span>
+                <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${isCloudEnabled ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>
+                  {isCloudEnabled ? "CLOUD SYNC LIVE" : "LOCAL MODE"}
+                </span>
               </div>
               <p className="text-xs text-slate-400">
                 Apne saare client photo studios ko add, link share aur control karein
@@ -548,6 +551,14 @@ export default function SuperAdmin() {
                       </option>
                     ))}
                   </select>
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+                <p className="text-[11px] font-bold text-[#00E5FF]">Own Cloudinary Storage (Optional — Free 25 Credits/Studio)</p>
+                <p className="text-[10px] text-slate-400">Khali chhodoge toh aapka default Cloudinary use hoga.</p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <input placeholder="Cloud Name (e.g. dxyz123)" value={studioForm.cloudinaryCloudName || ""} onChange={(e) => setStudioForm({ ...studioForm, cloudinaryCloudName: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-[#00E5FF]" />
+                  <input placeholder="Unsigned Preset" value={studioForm.cloudinaryUploadPreset || ""} onChange={(e) => setStudioForm({ ...studioForm, cloudinaryUploadPreset: e.target.value })} className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-[#00E5FF]" />
                 </div>
               </div>
               <button
