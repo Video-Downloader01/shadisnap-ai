@@ -51,6 +51,7 @@ import {
   downloadLuxuryStandeePNG,
 } from "../lib/imageTools";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
+import { isTimedSessionValid } from "../lib/security";
 
 const STANDEE_THEMES = [
   {
@@ -102,6 +103,7 @@ export default function WeddingControl() {
   const navigate = useNavigate();
   const [studio, setStudio] = useState(null);
   const [wedding, setWedding] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [photos, setPhotos] = useState([]);
   const [leads, setLeads] = useState([]);
   const [tab, setTab] = useState("qr");
@@ -132,17 +134,29 @@ export default function WeddingControl() {
   const familyLink = `${window.location.origin}/e/${id}?mode=family`;
 
   async function refresh() {
-    const [wList, pList, lList] = await Promise.all([
-      getWeddings(),
-      getPhotosByWedding(id),
-      getLeads(id),
-    ]);
-    const found = wList.find((w) => w.id === id) || null;
-    const st = await getStudioById(found?.studioId);
-    setStudio(st);
-    setWedding(found);
-    setPhotos(pList);
-    setLeads(lList);
+    try {
+      const [wList, pList, lList] = await Promise.all([
+        getWeddings(),
+        getPhotosByWedding(id),
+        getLeads(id),
+      ]);
+      const found = wList.find((w) => w.id === id) || null;
+      if (found) {
+        const hasAuth =
+          isTimedSessionValid("super_admin") || isTimedSessionValid(`studio_${found.studioId}`);
+        if (!hasAuth) {
+          navigate(`/s/${found.studioId}`, { replace: true });
+          return;
+        }
+      }
+      const st = found ? await getStudioById(found.studioId) : null;
+      setStudio(st);
+      setWedding(found);
+      setPhotos(pList);
+      setLeads(lList);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -379,6 +393,10 @@ export default function WeddingControl() {
     });
     flashCopy(`AI Light Fix applied to ${photo.fileName}`);
     refresh();
+  }
+
+  if (loading) {
+    return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Loading Wedding..." />;
   }
 
   if (!wedding) {

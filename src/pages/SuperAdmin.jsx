@@ -38,6 +38,7 @@ import {
 import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
 import { compressToHD } from "../lib/imageTools";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
+import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -237,6 +238,10 @@ export default function SuperAdmin() {
   function copyLink(url, label) {
     navigator.clipboard.writeText(url);
     notify(label);
+  }
+
+  if (!adminCfg) {
+    return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Securing HQ..." />;
   }
 
   // --- PIN LOCK SCREEN ---

@@ -1,9 +1,10 @@
 import React, { Suspense, lazy } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import ShadiSnapLoader from "./components/ShadiSnapLoader";
 
 // Code-Split Lazy Loading for Ultra-Fast Mobile & Desktop Load Speed
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const LiveDemo = lazy(() => import("./pages/LiveDemo"));
 const SuperAdmin = lazy(() => import("./pages/SuperAdmin"));
 const StudioHome = lazy(() => import("./pages/StudioHome"));
 const WeddingControl = lazy(() => import("./pages/WeddingControl"));
@@ -29,10 +30,10 @@ export default function App() {
     <BrowserRouter>
       <Suspense fallback={<ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Loading..." />}>
         <Routes>
-          {/* Public Luxury 3D Home Website */}
           <Route path="/" element={<LandingPage />} />
+          <Route path="/demo" element={<LiveDemo />} />
 
-          {/* Secret Case-Sensitive Super Admin HQ (Blocks /ADMIN, /Admin, /admin guessing!) */}
+          {/* Secret Case-Sensitive Super Admin HQ (Blocks /ADMIN, /Admin, /admin!) */}
           <Route path="/hq-nexaflow" caseSensitive element={<SuperAdmin />} />
 
           {/* Private Per-Studio SaaS Dashboard (Case-Sensitive) */}

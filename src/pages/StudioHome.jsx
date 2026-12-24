@@ -35,6 +35,7 @@ import {
 import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import { compressToHD } from "../lib/imageTools";
 import Luxury3DBackground from "../components/Luxury3DBackground";
+import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -54,6 +55,7 @@ export default function StudioHome() {
   const [adminCfg, setAdminCfg] = useState(null);
   const [studio, setStudio] = useState(null);
   const [notFound, setNotFound] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState("");
@@ -82,6 +84,7 @@ export default function StudioHome() {
     setAdminCfg(cfg);
     if (!st) {
       setNotFound(true);
+      setLoading(false);
       return;
     }
     setNotFound(false);
@@ -103,6 +106,7 @@ export default function StudioHome() {
     setWeddings(wList);
     setPhotoCount(pCount);
     setLeads(allLeads);
+    setLoading(false);
   }
 
   useEffect(() => {
@@ -221,6 +225,10 @@ export default function StudioHome() {
     refresh();
   }
 
+  if (loading) {
+    return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Opening Studio..." />;
+  }
+
   if (notFound) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center px-4 text-center">
@@ -229,7 +237,7 @@ export default function StudioHome() {
     );
   }
 
-  if (!studio) return null;
+  if (!studio) return <ShadiSnapLoader fullScreen label="ShadiSnap AI" sublabel="Opening Studio..." />;
 
   if (studio.active === false) {
     const waSupport = (adminCfg?.supportWhatsapp || "919797711207").replace(/\D/g, "");
