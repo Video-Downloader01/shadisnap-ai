@@ -28,9 +28,11 @@ import {
   savePhoto,
   updatePhoto,
   hardDeletePhoto,
+  clearWeddingPhotosOnly,
   getLeads,
 } from "../lib/db";
 import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
+import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import {
   compressToHD,
   autoEnhancePhoto,
@@ -110,36 +112,23 @@ export default function WeddingControl() {
       setUploadState((prev) => ({ ...prev, status: msg }))
     );
 
+    const existingNames = new Set(photos.map((p) => (p.fileName || "").toLowerCase()));
+    let skipped = 0;
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      setUploadState({
-        running: true,
-        done: i,
-        total: files.length,
-        status: `Compressing & AI Scanning (${i + 1}/${files.length}): ${file.name}`,
-      });
+      if (existingNames.has(file.name.toLowerCase())) { skipped++; continue; }
+      setUploadState({ running: true, done: i, total: files.length, status: `AI Scan + Cloud Upload (${i + 1}/${files.length}): ${file.name}` });
       try {
         const { dataUrl, width, height } = await compressToHD(file);
         const faceDescriptors = await extractFaceDescriptors(dataUrl);
+        const finalUrl = await uploadImageToCloudinary(dataUrl, file.name, studio, id);
         await savePhoto({
           id: `ph_${Date.now()}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-          weddingId: id,
-          fileName: file.name,
-          dataUrl,
-          width,
-          height,
-          faceDescriptors,
-          faceCount: faceDescriptors.length,
-          albumSelected: false,
-          privateOnly: false,
-          deleted: false,
-          editTags: [],
-          editNote: "",
-          createdAt: Date.now() + i,
+          weddingId: id, fileName: file.name, dataUrl: finalUrl, width, height,
+          faceDescriptors, faceCount: faceDescriptors.length,
+          albumSelected: false, privateOnly: false, deleted: false, editTags: [], editNote: "", createdAt: Date.now() + i,
         });
-      } catch (err) {
-        console.error("Upload failed for", file.name, err);
-      }
+      } catch (err) { console.error("Upload failed for", file.name, err); }
     }
 
     setUploadState({ running: false, done: files.length, total: files.length, status: "All photos HD Compressed & AI Indexed!" });
@@ -158,8 +147,9 @@ export default function WeddingControl() {
       );
       if (match) {
         const { dataUrl } = await compressToHD(file, 1800, 0.92);
+        const finalUrl = await uploadImageToCloudinary(dataUrl, file.name, studio, id);
         await updatePhoto(match.id, {
-          dataUrl,
+          dataUrl: finalUrl,
           editTags: [],
           editNote: "",
           editedFixed: true,
@@ -174,8 +164,9 @@ export default function WeddingControl() {
 
   async function handleQuickAutoFix(photo, mode) {
     const fixedUrl = await autoEnhancePhoto(photo.dataUrl, mode);
+    const cloudFixedUrl = await uploadImageToCloudinary(fixedUrl, photo.fileName, studio, id);
     await updatePhoto(photo.id, {
-      dataUrl: fixedUrl,
+      dataUrl: cloudFixedUrl,
       editTags: [],
       editNote: "",
       editedFixed: true,
@@ -642,8 +633,12 @@ export default function WeddingControl() {
                 🗑️ Client Deleted / Hidden Photos ({deletedPhotos.length})
               </h2>
               <p className="mt-1 text-xs text-slate-400">
-                Ye photos sabhi 500 mehmaanon se turant hide ho chuki hain. Aap chahein toh Restore karein ya Permanently Wipe kar dein.
-              </p>
+                Ye photos mehmaanon se hide hain. Delivery ke 15-30 din baad neeche button se saari photos clear karke storage bacha sakte ho (Leads safe rahenge!).</p>
+              {photos.length > 0 && (
+                <button onClick={async () => { if (!window.confirm("Is shaadi ki SAARI photos clear karni hain? (Guest Leads safe rahenge)")) return; await clearWeddingPhotosOnly(wedding.id); flashCopy("All Wedding Photos Cleared! Leads Safe."); refresh(); }} className="mt-4 inline-flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/25">
+                  <Trash2 className="h-4 w-4" /> Clear All Wedding Photos (Keep Leads)
+                </button>
+              )}
             </div>
             {deletedPhotos.length === 0 ? (
               <div className="glass-card rounded-3xl p-12 text-center text-sm text-slate-400">

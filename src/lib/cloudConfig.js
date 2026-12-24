@@ -1,28 +1,41 @@
-// Ready-to-connect Supabase & Cloudinary configuration (Plug in keys at the end!)
 import { createClient } from "@supabase/supabase-js";
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL?.trim() || "";
+const SUPABASE_KEY =
+  import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ||
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+  "";
 
-export const CLOUDINARY_CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || "";
-export const CLOUDINARY_UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || "";
+export const DEFAULT_CLOUDINARY_CLOUD =
+  import.meta.env.VITE_CLOUDINARY_CLOUD_NAME?.trim() || "";
+export const DEFAULT_CLOUDINARY_PRESET =
+  import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET?.trim() || "";
 
-export const isCloudConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+export const isCloudEnabled = Boolean(SUPABASE_URL && SUPABASE_KEY);
 
-export const supabase = isCloudConfigured
-  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+export const supabase = isCloudEnabled
+  ? createClient(SUPABASE_URL, SUPABASE_KEY)
   : null;
 
-export async function uploadToCloudinary(dataUrl) {
-  if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_UPLOAD_PRESET) return null;
+export async function uploadImageToCloudinary(dataUrl, fileName, studio = null, weddingId = "general") {
+  const cloudName = studio?.cloudinaryCloudName?.trim() || DEFAULT_CLOUDINARY_CLOUD;
+  const uploadPreset = studio?.cloudinaryUploadPreset?.trim() || DEFAULT_CLOUDINARY_PRESET;
+
+  if (!cloudName || !uploadPreset) return dataUrl;
+
   const form = new FormData();
   form.append("file", dataUrl);
-  form.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-  const res = await fetch(
-    `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`,
-    { method: "POST", body: form }
-  );
-  if (!res.ok) return null;
+  form.append("upload_preset", uploadPreset);
+  form.append("folder", `shadisnap/${studio?.id || "default"}/${weddingId}`);
+  const cleanName = (fileName || "photo").replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_");
+  form.append("public_id", `${cleanName}_${Date.now().toString(36)}`);
+
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+    method: "POST",
+    body: form,
+  });
+
+  if (!res.ok) throw new Error(`Cloudinary upload failed: ${await res.text()}`);
   const json = await res.json();
-  return json.secure_url || null;
+  return json.secure_url;
 }

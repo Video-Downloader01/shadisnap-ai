@@ -33,6 +33,7 @@ import {
   getAllPhotosCount,
   getLeads,
 } from "../lib/db";
+import { isCloudEnabled } from "../lib/cloudConfig";
 
 const PLANS = ["Free Trial", "Pro Monthly (₹2,999)", "Annual VIP (₹24,999)"];
 

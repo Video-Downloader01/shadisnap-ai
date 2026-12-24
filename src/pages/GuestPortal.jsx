@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import JSZip from "jszip";
 import {
   Camera,
   Upload,
@@ -23,7 +22,9 @@ import {
   updatePhoto,
   addLead,
   markLeadBookingEnquiry,
+  matchPhotosInCloud,
 } from "../lib/db";
+import { isCloudEnabled } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie } from "../lib/faceEngine";
 import { applyStudioWatermark } from "../lib/imageTools";
 
@@ -144,9 +145,15 @@ export default function GuestPortal() {
       setScanError(res.error);
       return;
     }
-    const matches = matchPhotosBySelfie(res.descriptor, allPhotos, 0.54);
+    let matches = [];
+    if (isCloudEnabled) {
+      matches = (await matchPhotosInCloud(weddingId, res.descriptor, 0.54)) || [];
+    } else {
+      matches = matchPhotosBySelfie(res.descriptor, allPhotos, 0.54);
+    }
     const lead = await addLead({
       weddingId,
+      studioId: wedding?.studioId || "",
       name: guestName.trim(),
       whatsapp: guestPhone.trim(),
       matchedCount: matches.length,
@@ -158,33 +165,32 @@ export default function GuestPortal() {
   }
 
   async function downloadSinglePhoto(photo) {
-    const outUrl = wedding?.watermarkEnabled
-      ? await applyStudioWatermark(photo.dataUrl, studio?.name || "ShadiSnap")
-      : photo.dataUrl;
-    const a = document.createElement("a");
-    a.href = outUrl;
-    a.download = photo.fileName;
-    a.click();
+    try {
+      const outUrl = wedding?.watermarkEnabled
+        ? await applyStudioWatermark(photo.dataUrl, studio?.name || "ShadiSnap")
+        : photo.dataUrl;
+      const resp = await fetch(outUrl);
+      const blob = await resp.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = photo.fileName || "ShadiSnap_HD.jpg";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
+    } catch {
+      window.open(photo.dataUrl, "_blank");
+    }
   }
 
   async function downloadAllZip(list) {
     if (!list.length) return;
     setZipLoading(true);
-    const zip = new JSZip();
-    for (const p of list) {
-      const outUrl = wedding?.watermarkEnabled
-        ? await applyStudioWatermark(p.dataUrl, studio?.name || "ShadiSnap")
-        : p.dataUrl;
-      const base64 = outUrl.split(",")[1];
-      zip.file(p.fileName, base64, { base64: true });
+    for (let i = 0; i < list.length; i++) {
+      await downloadSinglePhoto(list[i]);
+      await new Promise((r) => setTimeout(r, 450));
     }
-    const blob = await zip.generateAsync({ type: "blob" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${wedding?.title?.replace(/\s+/g, "_")}_HD_Photos.zip`;
-    a.click();
-    URL.revokeObjectURL(url);
     setZipLoading(false);
   }
 
