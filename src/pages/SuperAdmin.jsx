@@ -39,6 +39,7 @@ import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
 import { compressToHD } from "../lib/imageTools";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
+import GuidedTour from "../components/GuidedTour";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -590,6 +591,21 @@ export default function SuperAdmin() {
           })}
         </div>
       </main>
+
+      <GuidedTour
+        tourKey="super_admin_v6"
+        title="Super Admin Guide"
+        steps={[
+          {
+            title: "Welcome to ShadiSnap HQ",
+            desc: "Yahan se aap naye photography studios add kar sakte hain, unka passcode aur private link WhatsApp par bhej sakte hain.",
+          },
+          {
+            title: "1-Click Pro Unlimited Upgrade",
+            desc: "Har studio card par gold 'Upgrade Studio to Pro Unlimited' button hai — 1 click me free trial studio ko Pro me convert kar dein!",
+          },
+        ]}
+      />
 
       {/* Add / Edit Studio Modal */}
       {showStudioModal && (

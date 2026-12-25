@@ -16,6 +16,8 @@ import {
   FolderDown,
   ChevronLeft,
   ChevronRight,
+  CheckCircle2,
+  AlertTriangle,
 } from "lucide-react";
 import {
   getStudioById,
@@ -26,10 +28,13 @@ import {
   markLeadBookingEnquiry,
   matchPhotosInCloud,
   getLeadByToken,
+  submitFamilySelection,
+  getFamilySubmission,
 } from "../lib/db";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import SocialUnlockGate from "../components/SocialUnlockGate";
+import GuidedTour from "../components/GuidedTour";
 import { isCloudEnabled } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie, STRICT_FACE_THRESHOLD, BALANCED_FACE_THRESHOLD } from "../lib/faceEngine";
 import { getCloudAIStatus, searchSelfieInAwsRekognition } from "../lib/rekognitionClient";
@@ -91,6 +96,11 @@ export default function GuestPortal() {
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [heartPopId, setHeartPopId] = useState(null);
   const [quickToast, setQuickToast] = useState("");
+  const [confirmDeletePhoto, setConfirmDeletePhoto] = useState(null);
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+  const [familySubmittedInfo, setFamilySubmittedInfo] = useState(null);
+  const [submittingFamily, setSubmittingFamily] = useState(false);
+  const [phoneWarning, setPhoneWarning] = useState("");
   const [editModalPhoto, setEditModalPhoto] = useState(null);
   const [selectedTags, setSelectedTags] = useState([]);
   const [customNote, setCustomNote] = useState("");
@@ -133,6 +143,12 @@ export default function GuestPortal() {
         }
       }
     }
+    try {
+      const sub = await getFamilySubmission(weddingId);
+      if (sub) setFamilySubmittedInfo(sub);
+    } catch {
+      // ignore
+    }
     setPageLoading(false);
   }
 
@@ -145,7 +161,12 @@ export default function GuestPortal() {
     setScanError("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 960 }, height: { ideal: 960 } },
+        video: {
+          facingMode: "user",
+          width: { ideal: 1080 },
+          height: { ideal: 1440 },
+        },
+        audio: false,
       });
       streamRef.current = stream;
       setCameraOpen(true);
@@ -171,11 +192,17 @@ export default function GuestPortal() {
       setScanError("Camera ready ho raha hai — 1 second baad dubara click karein.");
       return;
     }
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    canvas.width = vw;
+    canvas.height = vh;
+    const ctx = canvas.getContext("2d");
+    // Mirror horizontally so saved selfie matches real front-camera preview
+    ctx.translate(vw, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, vw, vh);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.93);
     canvas.width = 0;
     canvas.height = 0;
     setScanError("");
@@ -201,8 +228,20 @@ export default function GuestPortal() {
 
   async function handleFindMyPhotos(e) {
     e.preventDefault();
-    if (!guestName.trim() || !selfiePreview) {
-      setScanError("Kripya apna naam aur 1 clear selfie add karein.");
+    setPhoneWarning("");
+    const phoneDigits = (guestPhone || "").replace(/\D/g, "");
+    if (!guestName.trim()) {
+      setScanError("Kripya apna naam likhein.");
+      return;
+    }
+    if (phoneDigits.length < 10) {
+      setPhoneWarning(
+        "WhatsApp number bharna zaroori hai! Agar aap WhatsApp number nahi bharoge to baad me aapki shaadi ki HD photos aapko nahi mil payengi."
+      );
+      return;
+    }
+    if (!selfiePreview) {
+      setScanError("Kripya 1 clear selfie click ya upload karein.");
       return;
     }
     setScanning(true);
@@ -399,28 +438,54 @@ export default function GuestPortal() {
     });
   }
 
-  function markClientDelete(photo) {
+  function requestClientDelete(photo) {
     if (!photo) return;
-    if (
-      !window.confirm(
-        "Ye photo sabhi mehmaanon se turant hide aur permanent delete ke liye mark ho jayegi. Confirm?"
-      )
-    )
-      return;
+    setConfirmDeletePhoto(photo);
+  }
+
+  function confirmExecuteDelete() {
+    const photo = confirmDeletePhoto;
+    if (!photo) return;
+    setConfirmDeletePhoto(null);
+
     const currentList = allPhotos.filter((p) => !p.deleted);
     const idx = currentList.findIndex((p) => p.id === photo.id);
     const remaining = currentList.filter((p) => p.id !== photo.id);
     const nextPhoto = remaining.length > 0 ? remaining[Math.min(idx, remaining.length - 1)] : null;
 
+    // 0ms Instant optimistic delete — zero loader!
     setAllPhotos((prev) =>
       prev.map((p) => (p.id === photo.id ? { ...p, deleted: true, albumSelected: false } : p))
     );
     setActivePhoto(nextPhoto);
-    flashQuickToast("Photo hide & delete queue me daal diya");
+    flashQuickToast("🗑️ Photo delete kar di gayi!");
 
     updatePhoto(photo.id, { deleted: true, albumSelected: false }).catch((err) => {
       console.error("Delete sync failed", err);
     });
+  }
+
+  async function handleFamilyFinalSubmit() {
+    if (!wedding) return;
+    setSubmittingFamily(true);
+    try {
+      const albumCount = allPhotos.filter((p) => !p.deleted && p.albumSelected).length;
+      const editCount = allPhotos.filter((p) => !p.deleted && (p.editTags?.length > 0 || p.editNote)).length;
+      const deletedCount = allPhotos.filter((p) => p.deleted).length;
+      const info = await submitFamilySelection(wedding.id, wedding.studioId, {
+        albumCount,
+        editCount,
+        deletedCount,
+      });
+      setFamilySubmittedInfo(info);
+      setShowSubmitModal(false);
+      flashQuickToast("🎉 Final Selection Studio ko bhej diya gaya!");
+    } catch (err) {
+      console.error("Family submit error:", err);
+      flashQuickToast("Submit me error aaya — dubara try karein");
+    } finally {
+      setSubmittingFamily(false);
+    }
   }
 
   function togglePrivateOnly(photo) {
@@ -677,27 +742,50 @@ export default function GuestPortal() {
           </div>
 
           <form onSubmit={handleFindMyPhotos} className="mt-6 space-y-4">
-            {/* Selfie Oval Scanner */}
-            <div className="glass-card flex flex-col items-center rounded-3xl border border-[#FFD54F]/25 p-5">
-              <div className="relative flex h-56 w-48 items-center justify-center overflow-hidden rounded-[999px] border-4 border-[#00E5FF] bg-slate-900 shadow-lg shadow-cyan-500/20">
+            {/* Real Native-Style Portrait Selfie Camera */}
+            <div data-tour="guest-selfie-box" className="glass-card flex flex-col items-center rounded-3xl border border-[#38BDF8]/30 p-4">
+              <div className="relative aspect-[3/4] w-full max-w-[270px] overflow-hidden rounded-[28px] border-2 border-[#38BDF8]/70 bg-black shadow-2xl shadow-sky-950/60">
                 {cameraOpen ? (
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    playsInline
-                    muted
-                    className="h-full w-full object-cover"
-                  />
+                  <>
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      style={{ transform: "scaleX(-1)" }}
+                      className="h-full w-full object-cover"
+                    />
+                    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                      <div className="h-48 w-36 rounded-[999px] border-2 border-dashed border-[#FBBF24]/80 shadow-[0_0_0_9999px_rgba(3,6,18,0.28)]" />
+                      <span className="mt-3 rounded-full bg-black/70 px-3 py-1 text-[10px] font-bold text-[#FDE68A] backdrop-blur-md">
+                        Chehra circle ke andar rakhein
+                      </span>
+                    </div>
+                    <span className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-2.5 py-1 text-[10px] font-bold text-emerald-300 backdrop-blur-md">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                      LIVE CAMERA
+                    </span>
+                  </>
                 ) : selfiePreview ? (
-                  <img
-                    src={selfiePreview}
-                    alt="Your Selfie"
-                    className="h-full w-full object-cover"
-                  />
+                  <>
+                    <img
+                      src={selfiePreview}
+                      alt="Your Selfie"
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute right-3 top-3 rounded-full bg-emerald-500 px-2.5 py-1 text-[10px] font-extrabold text-[#050816] shadow">
+                      ✓ Selfie Ready
+                    </span>
+                  </>
                 ) : (
-                  <div className="p-4 text-center text-slate-500">
-                    <Camera className="mx-auto h-10 w-10 text-[#00E5FF]/70" />
-                    <p className="mt-2 text-[11px]">Align your face inside oval</p>
+                  <div className="flex h-full flex-col items-center justify-center p-5 text-center text-slate-400">
+                    <div className="flex h-16 w-16 items-center justify-center rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/10">
+                      <Camera className="h-8 w-8 text-[#38BDF8]" />
+                    </div>
+                    <p className="mt-3 text-xs font-bold text-white">Real Selfie Camera</p>
+                    <p className="mt-1 text-[11px] text-slate-400">
+                      Camera open karein ya gallery se apni clear photo chunein
+                    </p>
                   </div>
                 )}
               </div>
@@ -710,50 +798,78 @@ export default function GuestPortal() {
                 className="hidden"
               />
 
-              <div className="mt-4 flex gap-2.5">
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
                 {cameraOpen ? (
                   <button
                     type="button"
                     onClick={captureSelfieFromCamera}
-                    className="rounded-xl bg-[#00E5FF] px-5 py-2.5 text-xs font-extrabold text-[#070B14]"
+                    className="flex items-center gap-2 rounded-full bg-white px-6 py-3 text-xs font-extrabold text-[#050816] shadow-xl ring-4 ring-[#38BDF8]/40 transition active:scale-95"
                   >
-                    Capture Selfie
+                    <span className="h-3.5 w-3.5 rounded-full bg-rose-500" />
+                    Click Selfie
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={startCamera}
-                    className="flex items-center gap-1.5 rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-700"
+                    className="btn-royal flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs"
                   >
-                    <Camera className="h-4 w-4 text-[#00E5FF]" />
-                    Open Camera
+                    <Camera className="h-4 w-4" />
+                    {selfiePreview ? "Retake Camera Selfie" : "Open Camera"}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => selfieFileRef.current?.click()}
-                  className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-200"
+                  className="flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-900 px-4 py-2.5 text-xs font-bold text-slate-200 hover:border-[#38BDF8]"
                 >
-                  <Upload className="h-4 w-4 text-[#FFD54F]" />
-                  Upload Selfie
+                  <Upload className="h-4 w-4 text-[#FBBF24]" />
+                  Gallery Se Lein
                 </button>
               </div>
             </div>
 
-            <div className="space-y-3">
-              <input
-                required
-                placeholder="Aapka Naam (e.g., Priya Sharma)"
-                value={guestName}
-                onChange={(e) => setGuestName(e.target.value)}
-                className="w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-[#00E5FF]"
-              />
-              <input
-                placeholder="WhatsApp Number (Photo ready hone par link ke liye)"
-                value={guestPhone}
-                onChange={(e) => setGuestPhone(e.target.value)}
-                className="w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-[#00E5FF]"
-              />
+            <div data-tour="guest-details-box" className="space-y-3">
+              <div>
+                <label className="ml-1 text-[11px] font-bold text-slate-300">Aapka Naam *</label>
+                <input
+                  required
+                  placeholder="e.g., Priya Sharma"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  className="mt-1 w-full rounded-2xl border border-slate-700 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-[#38BDF8]"
+                />
+              </div>
+              <div>
+                <label className="ml-1 flex items-center justify-between text-[11px] font-bold text-slate-300">
+                  <span>WhatsApp Number *</span>
+                  <span className="text-[10px] font-bold text-[#FBBF24]">Zaroori Hai</span>
+                </label>
+                <input
+                  required
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={13}
+                  placeholder="10-digit WhatsApp Number (e.g., 9876543210)"
+                  value={guestPhone}
+                  onChange={(e) => {
+                    setGuestPhone(e.target.value);
+                    if (phoneWarning) setPhoneWarning("");
+                  }}
+                  className={`mt-1 w-full rounded-2xl border bg-slate-900 px-4 py-3 text-sm text-white outline-none ${
+                    phoneWarning
+                      ? "border-rose-500 ring-2 ring-rose-500/30"
+                      : "border-slate-700 focus:border-[#38BDF8]"
+                  }`}
+                />
+              </div>
+
+              {phoneWarning && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/50 bg-rose-500/15 p-3.5 text-xs font-bold text-rose-200 animate-fade-up">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                  <span>{phoneWarning}</span>
+                </div>
+              )}
             </div>
 
             {scanError && (
@@ -975,7 +1091,16 @@ export default function GuestPortal() {
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-2 gap-3">
+          {familySubmittedInfo && (
+            <div className="mt-3 flex items-center gap-2.5 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3 text-xs font-bold text-emerald-200">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <span>
+                Final Selection Submitted! ({familySubmittedInfo.albumCount || selectedAlbumCount} Album Photos sent to {studio?.name})
+              </span>
+            </div>
+          )}
+
+          <div data-tour="family-grid" className="mt-4 grid grid-cols-2 gap-3">
             {visibleFamilyPhotos.map((p) => (
               <div
                 key={p.id}
@@ -1022,6 +1147,22 @@ export default function GuestPortal() {
               </div>
             ))}
           </div>
+
+          {visibleFamilyPhotos.length > 0 && (
+            <div className="fixed bottom-0 left-0 right-0 z-30 mx-auto max-w-md border-t border-white/10 bg-[#050816]/95 p-3.5 backdrop-blur-xl">
+              <button
+                type="button"
+                data-tour="family-submit-btn"
+                onClick={() => setShowSubmitModal(true)}
+                className="btn-royal flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm shadow-xl"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                {familySubmittedInfo
+                  ? `Update & Re-Submit Selection (${selectedAlbumCount} ❤️)`
+                  : `Submit Final Selection to Studio (${selectedAlbumCount} ❤️)`}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1156,7 +1297,7 @@ export default function GuestPortal() {
               </button>
               <button
                 type="button"
-                onClick={() => markClientDelete(activePhoto)}
+                onClick={() => requestClientDelete(activePhoto)}
                 className="flex flex-col items-center gap-1 rounded-2xl bg-slate-900/90 py-3 text-[11px] font-bold text-rose-400 transition hover:bg-slate-800 active:scale-95"
               >
                 <Trash2 className="h-5 w-5" />
@@ -1270,6 +1411,127 @@ export default function GuestPortal() {
           </div>
         </div>
       )}
+
+      {/* CUSTOM DELETE CONFIRMATION POPUP */}
+      {confirmDeletePhoto && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <div className="glass-card w-full max-w-sm rounded-3xl border border-rose-500/45 p-6 text-center shadow-2xl animate-fade-up">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/20 text-rose-400">
+              <Trash2 className="h-6 w-6" />
+            </div>
+            <h3 className="mt-3 text-lg font-extrabold text-white">Photo Delete Karein?</h3>
+            <p className="mt-1.5 text-xs text-slate-300">
+              Ye photo sabhi mehmaanon se turant hide ho jayegi aur photographer ko delete list me dikh jayegi.
+            </p>
+            <div className="mx-auto mt-4 h-24 w-24 overflow-hidden rounded-2xl border border-white/15">
+              <img
+                src={confirmDeletePhoto.dataUrl}
+                alt={confirmDeletePhoto.fileName}
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDeletePhoto(null)}
+                className="rounded-xl border border-slate-700 bg-slate-900 py-2.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmExecuteDelete}
+                className="rounded-xl bg-rose-500 py-2.5 text-xs font-extrabold text-white hover:bg-rose-400"
+              >
+                Yes, Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* FAMILY FINAL SUBMIT CONFIRMATION POPUP */}
+      {showSubmitModal && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <div className="glass-card w-full max-w-sm rounded-3xl border border-[#FBBF24]/50 p-6 text-center shadow-2xl animate-fade-up">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FBBF24]/20 text-[#FBBF24]">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <h3 className="mt-3 text-xl font-extrabold text-white">Final Selection Submit Karein?</h3>
+            <p className="mt-1.5 text-xs text-slate-300">
+              Submit karte hi {studio?.name || "Photographer"} ke dashboard par instant popup notification chala jayega!
+            </p>
+            <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl border border-white/10 bg-[#050816]/80 p-3 text-center">
+              <div>
+                <p className="text-lg font-extrabold text-rose-400">{selectedAlbumCount}</p>
+                <p className="text-[10px] text-slate-400">Album ❤️</p>
+              </div>
+              <div>
+                <p className="text-lg font-extrabold text-[#38BDF8]">
+                  {visibleFamilyPhotos.filter((p) => p.editTags?.length > 0 || p.editNote).length}
+                </p>
+                <p className="text-[10px] text-slate-400">Edit Notes</p>
+              </div>
+              <div>
+                <p className="text-lg font-extrabold text-amber-400">
+                  {allPhotos.filter((p) => p.deleted).length}
+                </p>
+                <p className="text-[10px] text-slate-400">Deleted</p>
+              </div>
+            </div>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setShowSubmitModal(false)}
+                className="rounded-xl border border-slate-700 bg-slate-900 py-3 text-xs font-bold text-slate-200 hover:bg-slate-800"
+              >
+                Abhi Ruko
+              </button>
+              <button
+                type="button"
+                disabled={submittingFamily}
+                onClick={handleFamilyFinalSubmit}
+                className="btn-royal rounded-xl py-3 text-xs disabled:opacity-60"
+              >
+                {submittingFamily ? "Sending..." : "Confirm & Submit ✓"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SIMPLE HINGLISH INTERACTIVE GUIDE */}
+      <GuidedTour
+        tourKey={`guest_portal_${mode}_v6`}
+        title="Photo Gallery Guide"
+        steps={
+          mode === "family-album"
+            ? [
+                {
+                  selector: '[data-tour="family-grid"]',
+                  title: "Step 1: Photo Open Karein & Side Swipe Karein",
+                  desc: "Kisi bhi photo par click karein — niche Album Select ❤️, Delete, Private aur Request Edit buttons milenge. Side swipe ya scroll karke next photo dekh sakte hain bina kisi loading ke!",
+                },
+                {
+                  selector: '[data-tour="family-submit-btn"]',
+                  title: "Step 2: Sab Hone Ke Baad Final Submit Karein",
+                  desc: "Jab saari pasand ki photos select ho jayein, is button par click karke Studio ko final list bhej dein.",
+                },
+              ]
+            : [
+                {
+                  selector: '[data-tour="guest-selfie-box"]',
+                  title: "Step 1: Apni 1 Clear Selfie Lein",
+                  desc: "Open Camera dabayein, chehra circle ke andar rakhein aur Click Selfie par tap karein (ya Gallery se apni photo chunein).",
+                },
+                {
+                  selector: '[data-tour="guest-details-box"]',
+                  title: "Step 2: Naam Aur WhatsApp Number Bharein",
+                  desc: "Apna naam aur 10-digit WhatsApp number zaroor bharein taaki aapki shaadi ki sabhi HD photos aapko turant aur baad me bhi mil sakein.",
+                },
+              ]
+        }
+      />
     </div>
   );
 }

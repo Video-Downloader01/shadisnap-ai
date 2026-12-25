@@ -29,6 +29,8 @@ import {
   Zap,
   StopCircle,
   ScanFace,
+  CheckCircle2,
+  Bell,
 } from "lucide-react";
 import {
   getStudioById,
@@ -43,6 +45,8 @@ import {
   clearWeddingPhotosOnly,
   recomputeAllGuestMatches,
   getLeads,
+  deleteLead,
+  getFamilySubmission,
 } from "../lib/db";
 import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
 import { getCloudAIStatus, indexPhotoInAwsRekognition, deleteWeddingAwsCollection } from "../lib/rekognitionClient";
@@ -58,6 +62,7 @@ import {
   downloadLuxuryStandeePNG,
 } from "../lib/imageTools";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
+import GuidedTour from "../components/GuidedTour";
 import { isTimedSessionValid } from "../lib/security";
 
 const STANDEE_THEMES = [
@@ -244,6 +249,9 @@ export default function WeddingControl() {
   const [driveStatus, setDriveStatus] = useState("");
   const [showEditModal, setShowEditModal] = useState(false);
   const [editForm, setEditForm] = useState({});
+  const [familySubmission, setFamilySubmission] = useState(null);
+  const [showFamilySubmitPopup, setShowFamilySubmitPopup] = useState(false);
+  const [scanningPhotoId, setScanningPhotoId] = useState(null);
 
   // Upload mode: "turbo-only" (fastest for 500-900 photos, scan after) | "upload-and-ai" (instant scan during upload)
   const [uploadMode, setUploadMode] = useState("turbo-only");
@@ -289,6 +297,21 @@ export default function WeddingControl() {
       setWedding(found);
       setPhotos(pList);
       setLeads(lList);
+      if (found) {
+        try {
+          const sub = await getFamilySubmission(found.id);
+          setFamilySubmission(sub);
+          if (sub && sub.submittedAt) {
+            const seenKey = `ss_seen_fam_sub_${found.id}`;
+            const lastSeen = localStorage.getItem(seenKey);
+            if (String(lastSeen) !== String(sub.submittedAt)) {
+              setShowFamilySubmitPopup(true);
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -540,6 +563,57 @@ export default function WeddingControl() {
       status: parts.join(" • "),
     });
     refresh();
+  }
+
+  // SINGLE PHOTO MANUAL AI FACE SCAN
+  async function handleScanSinglePhoto(photo) {
+    if (!photo || scanningPhotoId) return;
+    setScanningPhotoId(photo.id);
+    try {
+      let faceCount = 0;
+      if (awsActive) {
+        const res = await indexPhotoInAwsRekognition(id, photo.id, photo.dataUrl);
+        if (res.ok) {
+          faceCount = res.faceCount || 0;
+          await updatePhoto(photo.id, { faceCount });
+        }
+      } else {
+        await loadFaceModels();
+        const descriptors = await extractFaceDescriptors(photo.dataUrl, true);
+        faceCount = descriptors.length;
+        await savePhotoFaces(photo.id, id, descriptors);
+      }
+      setPhotos((prev) =>
+        prev.map((p) => (p.id === photo.id ? { ...p, faceCount } : p))
+      );
+      flashCopy(`${photo.fileName}: ${faceCount} face(s) scanned ✓`);
+    } catch (err) {
+      console.error("Single photo scan failed:", err);
+      flashCopy("Scan failed — dubara try karein");
+    } finally {
+      setScanningPhotoId(null);
+    }
+  }
+
+  async function handleDeleteLead(lead) {
+    if (!lead) return;
+    if (!window.confirm(`"${lead.name || "Guest"}" (${lead.whatsapp || ""}) ka contact delete karein?`)) {
+      return;
+    }
+    setLeads((prev) => prev.filter((l) => l.id !== lead.id));
+    await deleteLead(lead.id);
+    flashCopy("Contact deleted!");
+  }
+
+  function dismissFamilySubmitPopup() {
+    setShowFamilySubmitPopup(false);
+    if (wedding?.id && familySubmission?.submittedAt) {
+      try {
+        localStorage.setItem(`ss_seen_fam_sub_${wedding.id}`, String(familySubmission.submittedAt));
+      } catch {
+        // ignore
+      }
+    }
   }
 
   // 1-CLICK AI SCAN FOR UNSCANNED (0-FACE) PHOTOS OR FULL GROUP-PHOTO RE-SCAN!
@@ -1058,7 +1132,7 @@ export default function WeddingControl() {
                             : "border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500"
                         }`}
                       >
-                        <p className={`${f.cssClass} text-lg leading-none`}>Rahul & Anjali</p>
+                        <p className={`${f.cssClass} truncate text-lg leading-none`}>{wedding?.title || "Rahul & Anjali"}</p>
                         <p className="mt-1 text-[10px] text-slate-400">{f.label}</p>
                       </button>
                     ))}
@@ -1209,42 +1283,18 @@ export default function WeddingControl() {
                 </div>
               ) : (
                 <>
-                  <Upload className="mx-auto h-9 w-9 text-[#00E5FF]" />
-                  <h2 className="mt-3 text-xl font-bold text-white">
-                    Turbo Bulk Upload (PC & Mobile Ready)
+                  <Upload className="mx-auto h-9 w-9 text-[#38BDF8]" />
+                  <h2 className="mt-3 text-xl font-extrabold text-white">
+                    Pro Fast Photo Upload
                   </h2>
-                  <div className="mt-2 flex justify-center">
-                    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${awsActive ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border-amber-400/40 bg-amber-400/10 text-[#FFD54F]"}`}>
-                      {awsActive ? "⚡ AWS Rekognition 99.8% Cloud AI LIVE" : "🧠 Browser AI Active (Add AWS Keys in Vercel for 99.8% Cloud AI)"}
-                    </span>
-                  </div>
-
-                  {/* Upload Speed Mode Toggle */}
-                  <div className="mx-auto mt-4 inline-flex flex-wrap justify-center gap-2 rounded-2xl border border-slate-800 bg-slate-950/80 p-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setUploadMode("upload-and-ai")}
-                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                        uploadMode === "upload-and-ai"
-                          ? "bg-[#00E5FF] text-[#070B14]"
-                          : "text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      <ScanFace className="h-3.5 w-3.5" />
-                      Upload + Group AI Scan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUploadMode("turbo-only")}
-                      className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                        uploadMode === "turbo-only"
-                          ? "bg-[#FFD54F] text-[#070B14]"
-                          : "text-slate-400 hover:text-white"
-                      }`}
-                    >
+                  <p className="mt-1 text-xs text-slate-400">
+                    Folder select karein ya Google Drive link paste karein — 8x Turbo Speed active hai!
+                  </p>
+                  <div className="mt-2.5 flex justify-center">
+                    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${awsActive ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border-amber-400/40 bg-amber-400/10 text-[#FBBF24]"}`}>
                       <Zap className="h-3.5 w-3.5" />
-                      ⚡ Turbo 8x Upload (30 Photos in ~4s • 1,000 in ~1 Min)
-                    </button>
+                      {awsActive ? "Turbo 8x Upload + AWS 99.8% Cloud AI Ready" : "Turbo 8x Upload Ready"}
+                    </span>
                   </div>
                 </>
               )}
@@ -1284,30 +1334,24 @@ export default function WeddingControl() {
                 className="hidden"
               />
 
-              <div className="mt-5 flex flex-wrap justify-center gap-3">
+              <div data-tour="wc-upload-btns" className="mt-5 flex flex-wrap justify-center gap-3">
                 <button
+                  type="button"
+                  disabled={uploadState.running}
+                  onClick={() => folderInputRef.current?.click()}
+                  className="btn-royal flex items-center gap-2 rounded-xl px-6 py-3 text-xs sm:text-sm disabled:opacity-50"
+                >
+                  <FolderOpen className="h-4 w-4" />
+                  Select Folder (Pro Fast)
+                </button>
+                <button
+                  type="button"
                   disabled={uploadState.running}
                   onClick={() => fileInputRef.current?.click()}
-                  className="glow-cyan flex items-center gap-2 rounded-xl bg-[#00E5FF] px-5 py-3 text-xs font-extrabold text-[#070B14] transition hover:bg-cyan-300 disabled:opacity-50"
+                  className="flex items-center gap-2 rounded-xl border border-[#38BDF8]/50 bg-[#38BDF8]/15 px-5 py-3 text-xs font-bold text-[#7DD3FC] hover:bg-[#38BDF8]/25 disabled:opacity-50 sm:text-sm"
                 >
                   <Upload className="h-4 w-4" />
                   Select Photos
-                </button>
-                <button
-                  disabled={uploadState.running}
-                  onClick={() => folderInputRef.current?.click()}
-                  className="flex items-center gap-2 rounded-xl border border-[#00E5FF]/50 bg-[#00E5FF]/10 px-5 py-3 text-xs font-bold text-[#00E5FF] hover:bg-[#00E5FF]/20 disabled:opacity-50"
-                >
-                  <FolderOpen className="h-4 w-4" />
-                  Select Entire Folder
-                </button>
-                <button
-                  disabled={uploadState.running}
-                  onClick={() => replaceFolderInputRef.current?.click()}
-                  className="flex items-center gap-2 rounded-xl border border-[#FFD54F]/50 bg-[#FFD54F]/10 px-5 py-3 text-xs font-bold text-[#FFD54F] hover:bg-[#FFD54F]/20 disabled:opacity-50"
-                >
-                  <FolderOpen className="h-4 w-4" />
-                  Replace Edited Folder
                 </button>
               </div>
 
@@ -1381,8 +1425,18 @@ export default function WeddingControl() {
                       </span>
                     )}
                   </div>
-                  <div className="p-2.5">
+                  <div className="flex items-center justify-between gap-1.5 p-2.5">
                     <p className="truncate text-xs font-semibold text-slate-200">{p.fileName}</p>
+                    <button
+                      type="button"
+                      disabled={scanningPhotoId === p.id || uploadState.running}
+                      onClick={() => handleScanSinglePhoto(p)}
+                      title="Manual AI Face Scan (Single Photo)"
+                      className="shrink-0 flex items-center gap-1 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-2 py-1 text-[10px] font-bold text-[#7DD3FC] transition hover:bg-[#38BDF8] hover:text-[#050816] disabled:opacity-50"
+                    >
+                      <ScanFace className={`h-3 w-3 ${scanningPhotoId === p.id ? "animate-spin" : ""}`} />
+                      {scanningPhotoId === p.id ? "..." : "Scan"}
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1660,17 +1714,27 @@ export default function WeddingControl() {
                           <strong className="text-[#00E5FF]">{lead.matchedCount} photos</strong>
                         </p>
                       </div>
-                      {waNum && (
-                        <a
-                          href={`https://wa.me/${waNum.startsWith("91") ? waNum : `91${waNum}`}?text=${waText}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-[#070B14] hover:bg-emerald-400"
+                      <div className="flex items-center gap-2">
+                        {waNum && (
+                          <a
+                            href={`https://wa.me/${waNum.startsWith("91") ? waNum : `91${waNum}`}?text=${waText}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-extrabold text-[#070B14] hover:bg-emerald-400"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            Send WhatsApp
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLead(lead)}
+                          title="Delete Contact"
+                          className="rounded-xl border border-rose-500/35 bg-rose-500/10 p-2 text-rose-400 transition hover:bg-rose-500 hover:text-white"
                         >
-                          <MessageCircle className="h-3.5 w-3.5" />
-                          Send WhatsApp
-                        </a>
-                      )}
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -1679,6 +1743,93 @@ export default function WeddingControl() {
           </div>
         )}
       </main>
+
+      {/* FAMILY SUBMITTED NOTIFICATION POPUP */}
+      {showFamilySubmitPopup && familySubmission && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <div className="glass-card relative w-full max-w-md rounded-3xl border border-emerald-400/50 p-6 text-center shadow-2xl animate-fade-up">
+            <button
+              type="button"
+              onClick={dismissFamilySubmitPopup}
+              className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-400">
+              <Bell className="h-7 w-7" />
+            </div>
+            <span className="mt-3 inline-block rounded-full bg-emerald-500/15 px-3 py-0.5 text-[11px] font-extrabold text-emerald-300">
+              FAMILY UPDATE LIVE
+            </span>
+            <h3 className="mt-2 text-2xl font-extrabold text-white">
+              Family Ne Selection Submit Kar Diya! 🎉
+            </h3>
+            <p className="mt-1.5 text-xs text-slate-300">
+              <strong>{wedding?.title}</strong> ki family ne saari photos check karke apni final list bhej di hai.
+            </p>
+            <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl border border-white/10 bg-[#050816]/80 p-3">
+              <div>
+                <p className="text-xl font-extrabold text-rose-400">{familySubmission.albumCount ?? selectedPhotos.length}</p>
+                <p className="text-[10px] text-slate-400">Album ❤️</p>
+              </div>
+              <div>
+                <p className="text-xl font-extrabold text-[#38BDF8]">{familySubmission.editCount ?? editPhotos.length}</p>
+                <p className="text-[10px] text-slate-400">Edit Notes</p>
+              </div>
+              <div>
+                <p className="text-xl font-extrabold text-amber-400">{familySubmission.deletedCount ?? deletedPhotos.length}</p>
+                <p className="text-[10px] text-slate-400">Deleted</p>
+              </div>
+            </div>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  dismissFamilySubmitPopup();
+                  setTab("album");
+                }}
+                className="btn-royal rounded-xl py-3 text-xs"
+              >
+                Open Album Print ❤️
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  dismissFamilySubmitPopup();
+                  setTab("editing");
+                }}
+                className="rounded-xl border border-[#38BDF8]/50 bg-[#38BDF8]/15 py-3 text-xs font-extrabold text-[#7DD3FC] hover:bg-[#38BDF8]/25"
+              >
+                Check Edit Notes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SIMPLE HINGLISH INTERACTIVE GUIDE */}
+      <GuidedTour
+        tourKey="wedding_control_v6"
+        title="Wedding Control Guide"
+        steps={[
+          {
+            title: "Step 1: QR Standee & Links Share Karein",
+            desc: "QR Standee tab me 9 color themes, 5 designs, 10 fonts aur Instagram center logo choose karke HD poster download karein aur WhatsApp invite share karein.",
+          },
+          {
+            title: "Step 2: Pro Fast Upload & Manual AI Scan",
+            desc: "Upload tab me 'Select Folder (Pro Fast)' se poora folder 1 click me upload karein ya Google Drive link paste karein. Aap saari photos ek sath ya kisi 1 photo ko manually 'Scan' button se scan kar sakte hain.",
+          },
+          {
+            title: "Step 3: Family Selection & 1-Click RAW Sort",
+            desc: "Jaise hi family photos choose karke Final Submit karegi, aapko turant screen par popup aayega! Phir Album tab se .BAT file download karke 1 click me saari RAW files alag folder me copy kar lein.",
+          },
+          {
+            title: "Step 4: Guest Leads Manage Karein",
+            desc: "Guest Leads tab me har mehmaan ka WhatsApp number aur photo link milega — aap seedha WhatsApp bhej sakte hain ya kisi bhi contact ko Delete kar sakte hain.",
+          },
+        ]}
+      />
 
       {/* Edit Wedding Modal */}
       {showEditModal && (

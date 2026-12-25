@@ -565,9 +565,13 @@ export async function getLeads(weddingId = null, studioId = null) {
       q = q.in("wedding_id", ids);
     }
     const { data } = await q;
-    return (data || []).map(mapLeadRow);
+    return (data || [])
+      .map(mapLeadRow)
+      .filter((l) => l && l.token !== "__FAMILY_SUBMIT__" && l.name !== "__FAMILY_SUBMIT__");
   }
-  const all = await kvGet("guest_leads", []);
+  const all = (await kvGet("guest_leads", [])).filter(
+    (l) => l && l.token !== "__FAMILY_SUBMIT__" && l.name !== "__FAMILY_SUBMIT__"
+  );
   if (weddingId) return all.filter((l) => l.weddingId === weddingId);
   if (studioId) {
     const studioWeddings = await getWeddings(studioId);
@@ -575,6 +579,83 @@ export async function getLeads(weddingId = null, studioId = null) {
     return all.filter((l) => idSet.has(l.weddingId));
   }
   return all;
+}
+
+export async function deleteLead(leadId) {
+  if (!leadId) return false;
+  if (isCloudEnabled) {
+    await supabase.from("guest_leads").delete().eq("id", leadId);
+    return true;
+  }
+  const all = await kvGet("guest_leads", []);
+  await kvSet("guest_leads", all.filter((l) => l.id !== leadId));
+  return true;
+}
+
+export async function submitFamilySelection(weddingId, studioId = "", summary = {}) {
+  const payload = {
+    albumCount: Number(summary.albumCount) || 0,
+    editCount: Number(summary.editCount) || 0,
+    deletedCount: Number(summary.deletedCount) || 0,
+    submittedAt: Date.now(),
+  };
+  const recordId = `family_submit_${weddingId}`;
+  if (isCloudEnabled) {
+    await supabase.from("guest_leads").upsert({
+      id: recordId,
+      wedding_id: weddingId,
+      studio_id: studioId || "",
+      name: "__FAMILY_SUBMIT__",
+      whatsapp: JSON.stringify(payload),
+      matched_count: payload.albumCount,
+      enquired_booking: false,
+      token: "__FAMILY_SUBMIT__",
+      created_at: payload.submittedAt,
+    });
+    return payload;
+  }
+  const all = await kvGet("guest_leads", []);
+  const filtered = all.filter((l) => l.id !== recordId);
+  await kvSet("guest_leads", [
+    {
+      id: recordId,
+      weddingId,
+      studioId,
+      name: "__FAMILY_SUBMIT__",
+      whatsapp: JSON.stringify(payload),
+      matchedCount: payload.albumCount,
+      token: "__FAMILY_SUBMIT__",
+      createdAt: payload.submittedAt,
+    },
+    ...filtered,
+  ]);
+  return payload;
+}
+
+export async function getFamilySubmission(weddingId) {
+  if (!weddingId) return null;
+  const recordId = `family_submit_${weddingId}`;
+  if (isCloudEnabled) {
+    const { data } = await supabase
+      .from("guest_leads")
+      .select("*")
+      .eq("id", recordId)
+      .maybeSingle();
+    if (!data) return null;
+    try {
+      return JSON.parse(data.whatsapp || "{}");
+    } catch {
+      return { albumCount: data.matched_count || 0, editCount: 0, deletedCount: 0, submittedAt: Number(data.created_at) || Date.now() };
+    }
+  }
+  const all = await kvGet("guest_leads", []);
+  const found = all.find((l) => l.id === recordId);
+  if (!found) return null;
+  try {
+    return JSON.parse(found.whatsapp || "{}");
+  } catch {
+    return { albumCount: found.matchedCount || 0, editCount: 0, deletedCount: 0, submittedAt: found.createdAt || Date.now() };
+  }
 }
 
 function generateSecureToken() {

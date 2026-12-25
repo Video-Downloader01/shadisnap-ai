@@ -36,6 +36,7 @@ import { uploadImageToCloudinary } from "../lib/cloudConfig";
 import { compressToHD } from "../lib/imageTools";
 import Luxury3DBackground from "../components/Luxury3DBackground";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
+import GuidedTour from "../components/GuidedTour";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -349,7 +350,7 @@ export default function StudioHome() {
 
           <div className="flex items-center gap-2 sm:gap-3">
             <button
-              onClick={() => setShowSettings(true)}
+              data-tour="studio-settings" onClick={() => setShowSettings(true)}
               className="flex items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-2.5 text-xs font-bold text-slate-200 transition hover:border-[#FFD54F]/50"
             >
               <Settings className="h-4 w-4 text-[#FFD54F]" />
@@ -363,7 +364,7 @@ export default function StudioHome() {
               <Lock className="h-4 w-4" />
             </button>
             <button
-              onClick={openNewWeddingModal}
+              data-tour="studio-new-wedding" onClick={openNewWeddingModal}
               className="glow-gold flex items-center gap-1.5 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14] transition hover:bg-amber-300 sm:text-sm"
             >
               <Plus className="h-4 w-4 stroke-[3]" />
@@ -472,6 +473,23 @@ export default function StudioHome() {
           </button>
         </div>
       </main>
+
+      <GuidedTour
+        tourKey="studio_home_v6"
+        title="Studio Dashboard Guide"
+        steps={[
+          {
+            selector: '[data-tour="studio-settings"]',
+            title: "Step 1: Apna Studio Logo & Instagram Set Karein",
+            desc: "Yahan click karke apna Studio Logo, WhatsApp, Instagram handle aur Google Review link save karein — yahi QR standee aur guest page par dikhega.",
+          },
+          {
+            selector: '[data-tour="studio-new-wedding"]',
+            title: "Step 2: Nayi Shaadi Create Karein",
+            desc: "Yahan click karke Dulha-Dulhan ka naam, date aur Family PIN daalein. QR Standee aur Guest Link turant ready ho jayega!",
+          },
+        ]}
+      />
 
       {/* Add / Edit Wedding Modal */}
       {showWeddingModal && (

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import LightTableHero from "../components/LightTableHero";
+import GuidedTour from "../components/GuidedTour";
 
 const WHATSAPP_NUMBER = "919797711207";
 
@@ -237,8 +238,42 @@ const FAQS = [
 
 export default function LandingPage() {
   const [activeTab, setActiveTab] = useState("all");
-  const [deviceView, setDeviceView] = useState("both"); // "both" | "laptop" | "mobile"
   const [selectedPerson, setSelectedPerson] = useState("bride");
+  const featuresRailRef = useRef(null);
+  const workflowRailRef = useRef(null);
+
+  useEffect(() => {
+    const setupAutoScroll = (ref) => {
+      const el = ref.current;
+      if (!el) return () => {};
+      let paused = false;
+      const pause = () => { paused = true; };
+      const resume = () => { setTimeout(() => { paused = false; }, 2200); };
+      el.addEventListener("touchstart", pause, { passive: true });
+      el.addEventListener("touchend", resume, { passive: true });
+      el.addEventListener("mouseenter", pause);
+      el.addEventListener("mouseleave", resume);
+
+      const id = setInterval(() => {
+        if (paused || window.innerWidth >= 768) return;
+        const maxScroll = el.scrollWidth - el.clientWidth;
+        if (maxScroll <= 10) return;
+        const next = el.scrollLeft + Math.min(290, el.clientWidth * 0.84);
+        el.scrollTo({ left: next >= maxScroll - 12 ? 0 : next, behavior: "smooth" });
+      }, 3200);
+
+      return () => {
+        clearInterval(id);
+        el.removeEventListener("touchstart", pause);
+        el.removeEventListener("touchend", resume);
+        el.removeEventListener("mouseenter", pause);
+        el.removeEventListener("mouseleave", resume);
+      };
+    };
+    const c1 = setupAutoScroll(featuresRailRef);
+    const c2 = setupAutoScroll(workflowRailRef);
+    return () => { c1(); c2(); };
+  }, [activeTab]);
   const [openFaq, setOpenFaq] = useState(0);
   const [showTrialModal, setShowTrialModal] = useState(false);
   const [studioName, setStudioName] = useState("");
@@ -289,9 +324,6 @@ export default function LandingPage() {
             <a href="#features" className="transition hover:text-white">
               Features
             </a>
-            <a href="#views" className="transition hover:text-white">
-              Laptop & Mobile
-            </a>
             <a href="#workflow" className="transition hover:text-white">
               How it works
             </a>
@@ -313,7 +345,7 @@ export default function LandingPage() {
             <button
               type="button"
               onClick={() => setShowTrialModal(true)}
-              className="btn-royal rounded-full px-4 py-2 text-xs sm:px-5"
+              data-tour="landing-cta" className="btn-royal rounded-full px-4 py-2 text-xs sm:px-5"
             >
               1st Wedding Free
             </button>
@@ -373,12 +405,19 @@ export default function LandingPage() {
           })}
         </div>
 
-        <div className="mt-9 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <p className="mt-4 text-[11px] font-semibold text-[#7DD3FC] md:hidden">
+          ← Side me swipe karein (Auto-scroll active) →
+        </p>
+        <div
+          ref={featuresRailRef}
+          data-tour="landing-features"
+          className="mt-4 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mt-9 md:grid md:grid-cols-2 md:gap-5 md:overflow-visible md:pb-0 lg:grid-cols-3"
+        >
           {visibleFeatures.map((f, idx) => {
             const Icon = f.icon;
             return (
-              <Reveal key={f.title} delay={(idx % 3) * 80}>
-                <div className="glass-card group relative h-full overflow-hidden rounded-[26px] p-6 transition duration-300 hover:-translate-y-2">
+              <Reveal key={f.title} delay={(idx % 3) * 70} className="w-[82vw] max-w-[310px] shrink-0 snap-center md:w-auto md:max-w-none">
+                <div className="glass-card group relative h-full overflow-hidden rounded-[26px] p-5 sm:p-6 transition duration-300 hover:-translate-y-2">
                   {/* Top glowing beam */}
                   <div
                     className="absolute inset-x-6 top-0 h-[2px] rounded-full opacity-80 transition group-hover:inset-x-2"
@@ -405,156 +444,6 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* 4. INTERACTIVE LAPTOP & MOBILE VIEW SHOWCASE */}
-      <section
-        id="views"
-        className="relative z-10 border-y border-white/[0.08] bg-[#080E22]/75 px-5 py-20 backdrop-blur-sm sm:px-8 sm:py-24"
-      >
-        <div className="mx-auto max-w-7xl">
-          <div className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
-            <Reveal>
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#F472B6]">
-                Laptop + Mobile
-              </p>
-              <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
-                Built for your laptop and every guest's phone.
-              </h2>
-            </Reveal>
-
-            <div className="inline-flex rounded-full border border-white/10 bg-[#0B1228] p-1 text-xs font-bold">
-              {[
-                { id: "both", label: "Both Views" },
-                { id: "laptop", label: "Laptop View", icon: Laptop },
-                { id: "mobile", label: "Mobile View", icon: Smartphone },
-              ].map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => setDeviceView(v.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 transition ${
-                    deviceView === v.id
-                      ? "bg-gradient-to-r from-[#38BDF8] to-[#818CF8] text-[#050816]"
-                      : "text-[#94A3B8] hover:text-white"
-                  }`}
-                >
-                  {v.icon && <v.icon className="h-3.5 w-3.5" />}
-                  {v.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-12 grid items-center gap-8 lg:grid-cols-12">
-            {/* LAPTOP STUDIO MOCKUP */}
-            {(deviceView === "both" || deviceView === "laptop") && (
-              <Reveal
-                className={deviceView === "laptop" ? "lg:col-span-12" : "lg:col-span-8"}
-              >
-                <div className="glass-card animate-float-slow overflow-hidden rounded-3xl border border-[#38BDF8]/30 p-3 sm:p-4">
-                  {/* Mac/Windows Window Top Bar */}
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                    <div className="flex items-center gap-1.5">
-                      <span className="h-2.5 w-2.5 rounded-full bg-rose-400" />
-                      <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-                    </div>
-                    <span className="rounded-full bg-white/5 px-3 py-1 text-[11px] font-semibold text-[#94A3B8]">
-                      Studio Control Room · Laptop View
-                    </span>
-                    <span className="rounded-full bg-emerald-400/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300">
-                      Cloud AI LIVE
-                    </span>
-                  </div>
-
-                  {/* Dashboard Preview Body */}
-                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-2xl border border-white/10 bg-[#070D20] p-4">
-                      <p className="text-[11px] font-semibold text-[#94A3B8]">Wedding Uploaded</p>
-                      <p className="mt-1 text-2xl font-extrabold text-[#38BDF8]">1,480</p>
-                      <p className="mt-1 text-[11px] text-emerald-400">All faces scanned</p>
-                    </div>
-                    <div className="rounded-2xl border border-white/10 bg-[#070D20] p-4">
-                      <p className="text-[11px] font-semibold text-[#94A3B8]">Couple Shortlist</p>
-                      <p className="mt-1 text-2xl font-extrabold text-[#F472B6]">240</p>
-                      <p className="mt-1 text-[11px] text-[#FBBF24]">Ready for .BAT RAW sort</p>
-                    </div>
-                    <div className="rounded-2xl border border-white/10 bg-[#070D20] p-4">
-                      <p className="text-[11px] font-semibold text-[#94A3B8]">New Followers</p>
-                      <p className="mt-1 text-2xl font-extrabold text-[#34D399]">+312</p>
-                      <p className="mt-1 text-[11px] text-[#94A3B8]">From 1 wedding link</p>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#070D20] p-4">
-                    <div>
-                      <p className="text-sm font-bold text-white">Rohan & Ananya Wedding</p>
-                      <p className="text-xs text-[#94A3B8]">
-                        Send WhatsApp link to guests or download 1-click RAW .BAT sorter
-                      </p>
-                    </div>
-                    <Link
-                      to="/demo"
-                      className="btn-royal rounded-full px-4 py-2 text-xs"
-                    >
-                      Open Live Demo
-                    </Link>
-                  </div>
-                </div>
-              </Reveal>
-            )}
-
-            {/* MOBILE GUEST PHONE MOCKUP */}
-            {(deviceView === "both" || deviceView === "mobile") && (
-              <Reveal
-                delay={120}
-                className={
-                  deviceView === "mobile"
-                    ? "mx-auto w-full max-w-xs lg:col-span-12"
-                    : "mx-auto w-full max-w-xs lg:col-span-4"
-                }
-              >
-                <div
-                  style={{ animationDelay: "1.4s" }}
-                  className="glass-card animate-float-slow rounded-[36px] border-2 border-[#FBBF24]/40 p-3.5 shadow-2xl"
-                >
-                  <div className="mx-auto mb-3 h-1.5 w-16 rounded-full bg-white/15" />
-                  <div className="rounded-[26px] bg-[#060B1A] p-4 text-center">
-                    <span className="inline-block rounded-full bg-[#FBBF24]/15 px-3 py-0.5 text-[10px] font-bold text-[#FBBF24]">
-                      GUEST MOBILE VIEW
-                    </span>
-                    <h3 className="font-royal-script text-shimmer-gold mt-2 text-3xl">
-                      Rohan ♥ Ananya
-                    </h3>
-                    <p className="mt-1 text-[11px] text-[#94A3B8]">
-                      18 HD photos matched from your selfie
-                    </p>
-
-                    <div className="mt-3 grid grid-cols-3 gap-1.5">
-                      {SAMPLE_PHOTOS.slice(0, 3).map((p) => (
-                        <div
-                          key={p.id}
-                          className="aspect-square overflow-hidden rounded-xl border border-white/10"
-                        >
-                          <img
-                            src={p.img}
-                            alt={p.event}
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                      ))}
-                    </div>
-
-                    <div className="mt-3 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-2.5 text-[11px] font-semibold text-emerald-300">
-                      Follow Studio / Google Review → Unlock & Save All HD
-                    </div>
-                  </div>
-                </div>
-              </Reveal>
-            )}
-          </div>
-        </div>
-      </section>
-
       {/* 5. SIX-STEP FLOATING WORKFLOW */}
       <section id="workflow" className="relative z-10 mx-auto max-w-7xl px-5 py-20 sm:px-8 sm:py-24">
         <Reveal>
@@ -566,10 +455,17 @@ export default function LandingPage() {
           </h2>
         </Reveal>
 
-        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <p className="mt-4 text-[11px] font-semibold text-[#FBBF24] md:hidden">
+          ← Steps dekhne ke liye side swipe karein →
+        </p>
+        <div
+          ref={workflowRailRef}
+          data-tour="landing-workflow"
+          className="mt-4 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:mt-10 md:grid md:grid-cols-2 md:gap-5 md:overflow-visible md:pb-0 lg:grid-cols-3"
+        >
           {WORKFLOW_STEPS.map((st, idx) => (
-            <Reveal key={st.num} delay={(idx % 3) * 80}>
-              <div className="glass-card h-full rounded-[24px] p-6 transition duration-300 hover:-translate-y-1.5">
+            <Reveal key={st.num} delay={(idx % 3) * 70} className="w-[80vw] max-w-[300px] shrink-0 snap-center md:w-auto md:max-w-none">
+              <div className="glass-card h-full rounded-[24px] p-5 sm:p-6 transition duration-300 hover:-translate-y-1.5">
                 <span className="text-xs font-extrabold tracking-widest" style={{ color: st.color }}>
                   STEP {st.num}
                 </span>
@@ -914,6 +810,27 @@ export default function LandingPage() {
           </div>
         </div>
       )}
+      <GuidedTour
+        tourKey="landing_v6"
+        title="ShadiSnap Guide"
+        steps={[
+          {
+            selector: '[data-tour="landing-cta"]',
+            title: "1st Wedding 100% Free Start Karein",
+            desc: "Is button par click karke apna studio account free me start karein — pehli shaadi par saare Pro features bilkul free milte hain.",
+          },
+          {
+            selector: '[data-tour="landing-features"]',
+            title: "Studio Ke Saare Pro Tools",
+            desc: "Yahan selfie photo search, album selection, Instagram follow gate aur 1-click RAW sorting ke features dekhein. Mobile par side swipe kar sakte hain.",
+          },
+          {
+            selector: '[data-tour="landing-workflow"]',
+            title: "6 Simple Steps Me Kaam Khatam",
+            desc: "Shaadi create karne se lekar RAW files sort hone tak ka poora flow yahan simple steps me diya hai.",
+          },
+        ]}
+      />
     </div>
   );
 }
