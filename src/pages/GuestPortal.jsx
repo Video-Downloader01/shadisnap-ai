@@ -30,12 +30,16 @@ import {
   getLeadByToken,
   submitFamilySelection,
   getFamilySubmission,
+  saveLeadSelfieMeta,
+  getLeadSelfieMeta,
+  markLeadDownloaded,
+  cleanupExpiredLeadSelfies,
 } from "../lib/db";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import SocialUnlockGate from "../components/SocialUnlockGate";
 import GuidedTour from "../components/GuidedTour";
-import { isCloudEnabled } from "../lib/cloudConfig";
+import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie, STRICT_FACE_THRESHOLD, BALANCED_FACE_THRESHOLD } from "../lib/faceEngine";
 import { getCloudAIStatus, searchSelfieInAwsRekognition } from "../lib/rekognitionClient";
 import { applyStudioWatermark, compressToHD } from "../lib/imageTools";
@@ -52,6 +56,30 @@ const EDIT_TAGS = [
   "Skin Retouch",
   "Remove Background",
 ];
+
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function shrinkSelfieDataUrl(dataUrl, maxDim = 360, quality = 0.78) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      const out = c.toDataURL("image/jpeg", quality);
+      c.width = 0;
+      c.height = 0;
+      resolve(out);
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
 
 export default function GuestPortal() {
   const { weddingId } = useParams();
@@ -104,6 +132,9 @@ export default function GuestPortal() {
   const [editModalPhoto, setEditModalPhoto] = useState(null);
   const [selectedTags, setSelectedTags] = useState([]);
   const [customNote, setCustomNote] = useState("");
+  const [familyFilter, setFamilyFilter] = useState("all"); // 'all' | 'selected' | 'edit' | 'private'
+  const [savedSelfieUrl, setSavedSelfieUrl] = useState("");
+  const [lightboxImgReady, setLightboxImgReady] = useState(false);
 
   const touchStartRef = useRef({ x: 0, y: 0, active: false });
   const wheelLockRef = useRef(0);
@@ -126,21 +157,70 @@ export default function GuestPortal() {
     setWedding(found);
     setAllPhotos(pList);
 
+    // Background 7-day post-download selfie storage cleanup
+    cleanupExpiredLeadSelfies(weddingId).catch(() => {});
+
     const guestToken = searchParams.get("guest");
-    if (guestToken && found) {
-      const lead = await getLeadByToken(guestToken);
+    const isFamilyModeParam = searchParams.get("mode") === "family";
+    let cachedLocal = null;
+    try {
+      const rawCache = localStorage.getItem(`ss_guest_selfie_${weddingId}`);
+      if (rawCache) {
+        const parsed = JSON.parse(rawCache);
+        if (parsed.downloadedAt && Date.now() - parsed.downloadedAt >= SEVEN_DAYS_MS) {
+          localStorage.removeItem(`ss_guest_selfie_${weddingId}`);
+        } else {
+          cachedLocal = parsed;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+
+    const effectiveToken = guestToken || (!isFamilyModeParam ? cachedLocal?.token : null);
+    if (found && (effectiveToken || (!isFamilyModeParam && cachedLocal?.selfieUrl))) {
+      const lead = effectiveToken ? await getLeadByToken(effectiveToken) : null;
+      const meta = lead ? await getLeadSelfieMeta(lead.id) : null;
+      const activeSelfieUrl = (!meta?.expired && meta?.selfieUrl) || cachedLocal?.selfieUrl || "";
+
       if (lead) {
         setCurrentLead(lead);
-        setGuestName(lead.name || "");
-        setGuestPhone(lead.whatsapp || "");
-        if (lead.selfieDescriptor) {
-          const matches = isCloudEnabled
+        setGuestName(lead.name || cachedLocal?.name || "");
+        setGuestPhone(lead.whatsapp || cachedLocal?.phone || "");
+      } else if (cachedLocal) {
+        setGuestName(cachedLocal.name || "");
+        setGuestPhone(cachedLocal.phone || "");
+      }
+
+      if (activeSelfieUrl) {
+        setSavedSelfieUrl(activeSelfieUrl);
+        setSelfiePreview(activeSelfieUrl);
+      }
+
+      if (!isFamilyModeParam && (activeSelfieUrl || lead?.selfieDescriptor)) {
+        let autoMatches = [];
+        if (aiStatus.awsEnabled && activeSelfieUrl) {
+          try {
+            const awsRes = await searchSelfieInAwsRekognition(weddingId, activeSelfieUrl, 82);
+            if (awsRes.ok) {
+              const scoreMap = new Map((awsRes.matches || []).map((m) => [m.photoId, m.matchScore]));
+              autoMatches = pList
+                .filter((p) => !p.deleted && !p.privateOnly && scoreMap.has(p.id))
+                .map((p) => ({ ...p, matchScore: scoreMap.get(p.id) }))
+                .sort((a, b) => (b.matchScore || 0) - (a.matchScore || 0));
+            }
+          } catch {
+            // fallback below
+          }
+        }
+        if (autoMatches.length === 0 && lead?.selfieDescriptor) {
+          autoMatches = isCloudEnabled
             ? (await matchPhotosInCloud(weddingId, lead.selfieDescriptor, STRICT_FACE_THRESHOLD)) || []
             : matchPhotosBySelfie(lead.selfieDescriptor, pList, STRICT_FACE_THRESHOLD);
           setLastDescriptor(lead.selfieDescriptor);
-          setMatchedPhotos(matches);
-          setMode("guest-gallery");
         }
+        setMatchedPhotos(autoMatches);
+        setMode("guest-gallery");
       }
     }
     try {
@@ -290,6 +370,39 @@ export default function GuestPortal() {
         matchedCount: matches.length,
         selfieDescriptor: savedDescriptor,
       });
+      // Save lightweight compressed selfie (~15KB) so guest NEVER has to take selfie again
+      let persistedSelfieUrl = "";
+      try {
+        const smallSelfie = await shrinkSelfieDataUrl(selfiePreview, 360, 0.78);
+        persistedSelfieUrl = await uploadImageToCloudinary(
+          smallSelfie,
+          `selfie_${lead.token || Date.now()}.jpg`,
+          studio,
+          `${weddingId}/guest-selfies`,
+          { timeoutMs: 12000, maxRetries: 1 }
+        ).catch(() => smallSelfie);
+        await saveLeadSelfieMeta(lead.id, weddingId, wedding?.studioId || "", lead.token, persistedSelfieUrl);
+        setSavedSelfieUrl(persistedSelfieUrl);
+        try {
+          localStorage.setItem(
+            `ss_guest_selfie_${weddingId}`,
+            JSON.stringify({
+              leadId: lead.id,
+              token: lead.token,
+              name: guestName.trim(),
+              phone: guestPhone.trim(),
+              selfieUrl: persistedSelfieUrl,
+              downloadedAt: null,
+              savedAt: Date.now(),
+            })
+          );
+        } catch {
+          // ignore localStorage full
+        }
+      } catch (saveSelfieErr) {
+        console.warn("Selfie persistence skipped:", saveSelfieErr);
+      }
+
       setCurrentLead(lead);
       setLastDescriptor(savedDescriptor);
       setMatchedPhotos(matches);
@@ -304,8 +417,9 @@ export default function GuestPortal() {
 
   async function toggleMatchPrecision(nextStrict) {
     setStrictMode(nextStrict);
-    if (awsActive && selfiePreview) {
-      const awsRes = await searchSelfieInAwsRekognition(weddingId, selfiePreview, nextStrict ? 82 : 72);
+    const activeSelfie = selfiePreview || savedSelfieUrl;
+    if (awsActive && activeSelfie) {
+      const awsRes = await searchSelfieInAwsRekognition(weddingId, activeSelfie, nextStrict ? 82 : 72);
       if (awsRes.ok) {
         const scoreMap = new Map((awsRes.matches || []).map((m) => [m.photoId, m.matchScore]));
         const matches = allPhotos
@@ -341,6 +455,22 @@ export default function GuestPortal() {
       setTimeout(() => URL.revokeObjectURL(blobUrl), 2500);
     } catch {
       window.open(photo.dataUrl, "_blank");
+    }
+    // Start 7-day auto-cleanup timer once guest downloads their photo
+    if (currentLead?.id) {
+      markLeadDownloaded(currentLead.id).catch(() => {});
+    }
+    try {
+      const rawCache = localStorage.getItem(`ss_guest_selfie_${weddingId}`);
+      if (rawCache) {
+        const parsed = JSON.parse(rawCache);
+        if (!parsed.downloadedAt) {
+          parsed.downloadedAt = Date.now();
+          localStorage.setItem(`ss_guest_selfie_${weddingId}`, JSON.stringify(parsed));
+        }
+      }
+    } catch {
+      // ignore
     }
   }
 
@@ -401,6 +531,7 @@ export default function GuestPortal() {
     setLightboxSource(source);
     setSlideDir("");
     setDragOffsetX(0);
+    setLightboxImgReady(false);
     setActivePhoto(photo);
   }
 
@@ -533,7 +664,15 @@ export default function GuestPortal() {
 
   const visibleFamilyPhotos = allPhotos.filter((p) => !p.deleted);
   const selectedAlbumCount = visibleFamilyPhotos.filter((p) => p.albumSelected).length;
-  const lightboxList = lightboxSource === "guest" ? matchedPhotos : visibleFamilyPhotos;
+  const editRequestedCount = visibleFamilyPhotos.filter((p) => p.editTags?.length > 0 || p.editNote).length;
+  const privateOnlyCount = visibleFamilyPhotos.filter((p) => p.privateOnly).length;
+  const filteredFamilyPhotos = visibleFamilyPhotos.filter((p) => {
+    if (familyFilter === "selected") return p.albumSelected;
+    if (familyFilter === "edit") return p.editTags?.length > 0 || Boolean(p.editNote);
+    if (familyFilter === "private") return p.privateOnly;
+    return true;
+  });
+  const lightboxList = lightboxSource === "guest" ? matchedPhotos : filteredFamilyPhotos;
   const activeIndex = activePhoto
     ? lightboxList.findIndex((p) => p.id === activePhoto.id)
     : -1;
@@ -543,6 +682,7 @@ export default function GuestPortal() {
     const nextIdx = (activeIndex + delta + lightboxList.length) % lightboxList.length;
     setSlideDir(delta > 0 ? "next" : "prev");
     setDragOffsetX(0);
+    setLightboxImgReady(false);
     setActivePhoto(lightboxList[nextIdx]);
   }
 
@@ -616,7 +756,7 @@ export default function GuestPortal() {
     setDragOffsetX(0);
 
     // Horizontal swipe OR vertical swipe triggers smooth next/prev
-    if (Math.abs(dx) > 48 && Math.abs(dx) >= Math.abs(dy)) {
+    if (Math.abs(dx) > 38 && Math.abs(dx) >= Math.abs(dy)) {
       stepLightbox(dx < 0 ? 1 : -1);
     } else if (Math.abs(dy) > 65 && Math.abs(dy) > Math.abs(dx)) {
       stepLightbox(dy < 0 ? 1 : -1);
@@ -949,7 +1089,7 @@ export default function GuestPortal() {
               <div className="grid grid-cols-3 gap-2 opacity-55 blur-[5px] pointer-events-none select-none">
                 {matchedPhotos.slice(0, 6).map((p) => (
                   <div key={p.id} className="aspect-square overflow-hidden rounded-xl bg-slate-900">
-                    <img src={p.url} alt="" className="h-full w-full object-cover" />
+                    <img src={p.dataUrl || p.url} alt="" className="h-full w-full object-cover" />
                   </div>
                 ))}
               </div>
@@ -1100,20 +1240,57 @@ export default function GuestPortal() {
             </div>
           )}
 
+          {/* Quick Family Filter Pills */}
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {[
+              { id: "all", label: `All (${visibleFamilyPhotos.length})` },
+              { id: "selected", label: `❤️ Album (${selectedAlbumCount})` },
+              { id: "edit", label: `✨ Edit (${editRequestedCount})` },
+              { id: "private", label: `🔒 Private (${privateOnlyCount})` },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFamilyFilter(f.id)}
+                className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[11px] font-bold transition ${
+                  familyFilter === f.id
+                    ? "border-[#FFD54F] bg-[#FFD54F] text-[#050816]"
+                    : "border-white/10 bg-slate-900/80 text-slate-300 hover:border-white/25"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {filteredFamilyPhotos.length === 0 ? (
+            <div className="glass-card mt-5 rounded-3xl border border-white/10 p-8 text-center">
+              <p className="text-sm font-bold text-white">
+                {visibleFamilyPhotos.length === 0
+                  ? "Abhi tak koi photo upload nahi hui hai"
+                  : "Is filter me abhi koi photo nahi hai"}
+              </p>
+              <p className="mt-1.5 text-xs text-slate-400">
+                {visibleFamilyPhotos.length === 0
+                  ? `${studio?.name || "Studio"} jaise hi photos upload karega, sabhi HD photos yahan turant dikhai dengi.`
+                  : "All button par click karke saari photos dekhein."}
+              </p>
+            </div>
+          ) : (
           <div data-tour="family-grid" className="mt-4 grid grid-cols-2 gap-3">
-            {visibleFamilyPhotos.map((p) => (
+            {filteredFamilyPhotos.map((p) => (
               <div
                 key={p.id}
                 onClick={() => openPhotoLightbox(p, "family")}
-                className={`glass-card group relative cursor-pointer overflow-hidden rounded-2xl border-2 transition active:scale-[0.98] ${
+                className={`glass-card group relative cursor-pointer overflow-hidden rounded-2xl border-2 bg-slate-900 transition active:scale-[0.98] ${
                   p.albumSelected ? "border-rose-500 shadow-lg shadow-rose-500/20" : "border-slate-800"
                 }`}
               >
                 <img
-                  src={p.dataUrl}
+                  src={p.dataUrl || p.url}
                   alt={p.fileName}
                   loading="lazy"
-                  className="aspect-[4/5] w-full object-cover transition duration-300 group-hover:scale-[1.03]"
+                  className="block aspect-[4/5] w-full bg-slate-900 object-cover transition duration-300 group-hover:scale-[1.03]"
                 />
                 <div className="absolute right-2 top-2 flex items-center gap-1.5">
                   {p.privateOnly && (
@@ -1147,6 +1324,7 @@ export default function GuestPortal() {
               </div>
             ))}
           </div>
+          )}
 
           {visibleFamilyPhotos.length > 0 && (
             <div className="fixed bottom-0 left-0 right-0 z-30 mx-auto max-w-md border-t border-white/10 bg-[#050816]/95 p-3.5 backdrop-blur-xl">
@@ -1177,10 +1355,10 @@ export default function GuestPortal() {
       {activePhoto && (
         <div
           onWheel={handleLightboxWheel}
-          className="fixed inset-0 z-50 flex flex-col bg-[#030612]/96 backdrop-blur-xl select-none"
+          className="fixed inset-0 z-[80] flex h-[100dvh] w-screen flex-col bg-[#030612] select-none"
         >
           {/* Top Bar */}
-          <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#050A18] px-4 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
               {lightboxList.length > 0 && activeIndex >= 0 && (
                 <span className="shrink-0 rounded-full border border-[#38BDF8]/35 bg-[#38BDF8]/15 px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#7DD3FC]">
@@ -1215,7 +1393,7 @@ export default function GuestPortal() {
             onTouchStart={handleLightboxTouchStart}
             onTouchMove={handleLightboxTouchMove}
             onTouchEnd={handleLightboxTouchEnd}
-            className="relative flex flex-1 items-center justify-center overflow-hidden px-3 py-4 touch-none"
+            className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-[#030612] px-3 py-3 touch-none"
           >
             {lightboxList.length > 1 && (
               <button
@@ -1242,11 +1420,18 @@ export default function GuestPortal() {
                   : ""
               }`}
             >
+              {!lightboxImgReady && (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <Loader2 className="h-8 w-8 animate-spin text-[#38BDF8]" />
+                </div>
+              )}
               <img
-                src={activePhoto.dataUrl}
+                src={activePhoto.dataUrl || activePhoto.url}
                 alt={activePhoto.fileName}
                 draggable={false}
-                className="max-h-[68vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl ring-1 ring-white/10"
+                onLoad={() => setLightboxImgReady(true)}
+                onError={() => setLightboxImgReady(true)}
+                className="block max-h-[calc(100dvh-185px)] max-w-[92vw] rounded-2xl bg-slate-950 object-contain shadow-2xl ring-1 ring-white/15"
               />
               {lightboxSource === "guest" && activePhoto.matchScore && (
                 <span className="absolute left-3 top-3 rounded-full border border-[#38BDF8]/40 bg-black/70 px-3 py-1 text-[11px] font-bold text-[#7DD3FC] backdrop-blur-md">
@@ -1280,7 +1465,7 @@ export default function GuestPortal() {
 
           {/* Bottom Controls */}
           {lightboxSource === "family" ? (
-            <div className="grid grid-cols-4 gap-2 border-t border-white/10 bg-[#060B1A]/95 p-3.5">
+            <div className="grid shrink-0 grid-cols-4 gap-2 border-t border-white/10 bg-[#060B1A] px-3 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
                 onClick={() => toggleAlbumHeart(activePhoto)}
@@ -1329,7 +1514,7 @@ export default function GuestPortal() {
               </button>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-[#060B1A]/95 px-4 py-3.5">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-[#060B1A] px-4 pt-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
                 onClick={() => stepLightbox(-1)}

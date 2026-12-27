@@ -47,6 +47,7 @@ import {
   getLeads,
   deleteLead,
   getFamilySubmission,
+  cleanupExpiredLeadSelfies,
 } from "../lib/db";
 import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
 import { getCloudAIStatus, indexPhotoInAwsRekognition, deleteWeddingAwsCollection } from "../lib/rekognitionClient";
@@ -299,6 +300,7 @@ export default function WeddingControl() {
       setLeads(lList);
       if (found) {
         try {
+          cleanupExpiredLeadSelfies(found.id).catch(() => {});
           const sub = await getFamilySubmission(found.id);
           setFamilySubmission(sub);
           if (sub && sub.submittedAt) {
@@ -1186,7 +1188,10 @@ export default function WeddingControl() {
                   <h3 className="text-base font-bold text-white">Share Links</h3>
                   <button
                     onClick={() => {
-                      const invite = `Namaste! 🙏 *${wedding.title}* ki sabhi HD Wedding Photos ab live hain!\n\nApni saari photos 2 second me paane ke liye link open karein aur 1 selfie lein:\n${guestLink}\n\n— *${studio?.name || "ShadiSnap Studio"}*`;
+                      const reviewLine = studio?.googleReviewUrl?.trim()
+                        ? `\n\n⭐ Hamara kaam pasand aaya ho to ek Google Review zaroor dein:\n${studio.googleReviewUrl.trim()}`
+                        : "";
+                      const invite = `Namaste! 🙏 *${wedding.title}* ki sabhi HD Wedding Photos ab live hain!\n\nApni saari photos 2 second me paane ke liye link open karein:\n${guestLink}${reviewLine}\n\n— *${studio?.name || "ShadiSnap Studio"}*`;
                       navigator.clipboard.writeText(invite);
                       flashCopy("WhatsApp Invite Message Copied!");
                     }}
@@ -1642,7 +1647,12 @@ export default function WeddingControl() {
         {tab === "leads" && (
           <div className="glass-card overflow-hidden rounded-3xl">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 p-6">
-              <h2 className="text-lg font-bold text-white">Guest Leads ({leads.length})</h2>
+              <div>
+                <h2 className="text-lg font-bold text-white">Guest Leads ({leads.length})</h2>
+                <p className="mt-0.5 text-[11px] text-slate-400">
+                  Saved selfies download ke 7 din baad storage bachane ke liye auto-clean ho jaati hain.
+                </p>
+              </div>
               {leads.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -1692,8 +1702,11 @@ export default function WeddingControl() {
                 {leads.map((lead) => {
                   const waNum = (lead.whatsapp || "").replace(/\D/g, "");
                   const personalLink = lead.token ? `${guestLink}?guest=${lead.token}` : guestLink;
+                  const reviewSuffix = studio?.googleReviewUrl?.trim()
+                    ? `\n\n⭐ Hamara kaam pasand aaya ho to ek Google Review zaroor dein: ${studio.googleReviewUrl.trim()}`
+                    : "";
                   const waText = encodeURIComponent(
-                    `Namaste ${lead.name} ji! ${wedding.title} ki aapki ${lead.matchedCount} HD photos ready hain: ${personalLink} — ${studio?.name}`
+                    `Namaste ${lead.name} ji! ${wedding.title} ki aapki ${lead.matchedCount} HD photos ready hain (dobara selfie lene ki zaroorat nahi, seedha photos khul jayengi):\n${personalLink}${reviewSuffix}\n\n— ${studio?.name}`
                   );
                   return (
                     <div

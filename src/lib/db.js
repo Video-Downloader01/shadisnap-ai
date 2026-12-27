@@ -87,6 +87,39 @@ export const DEFAULT_WEDDINGS = [
 ];
 
 // --- ROW MAPPERS (snake_case <-> camelCase) ---
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function parseStudioMetaRow(row) {
+  if (!row || !row.brand_name) return {};
+  try {
+    const parsed = JSON.parse(row.brand_name);
+    return {
+      googleReviewUrl: typeof parsed.googleReviewUrl === "string" ? parsed.googleReviewUrl : "",
+      requireSocialGate: parsed.requireSocialGate !== false,
+    };
+  } catch {
+    return {};
+  }
+}
+
+async function saveStudioMetaCloud(studio) {
+  if (!isCloudEnabled || !studio?.id) return;
+  try {
+    await supabase.from("admin_config").upsert({
+      id: `studio_meta_${studio.id}`,
+      brand_name: JSON.stringify({
+        googleReviewUrl: (studio.googleReviewUrl || "").trim(),
+        requireSocialGate: studio.requireSocialGate !== false,
+      }),
+      owner_name: studio.id,
+      admin_pin: "meta",
+      support_whatsapp: "",
+    });
+  } catch (e) {
+    console.warn("Studio meta save skipped:", e?.message || e);
+  }
+}
+
 function mapStudioRow(r) {
   if (!r) return null;
   return {
@@ -199,8 +232,19 @@ export async function saveAdminConfig(cfg) {
 // --- STUDIOS ---
 export async function getStudios() {
   if (isCloudEnabled) {
-    const { data } = await supabase.from("studios").select("*").order("created_at", { ascending: false });
-    return (data || []).map(mapStudioRow);
+    const [stRes, metaRes] = await Promise.all([
+      supabase.from("studios").select("*").order("created_at", { ascending: false }),
+      supabase.from("admin_config").select("id,brand_name").like("id", "studio_meta_%"),
+    ]);
+    const metaMap = new Map();
+    for (const m of metaRes?.data || []) {
+      const sid = String(m.id || "").replace(/^studio_meta_/, "");
+      metaMap.set(sid, parseStudioMetaRow(m));
+    }
+    return (stRes?.data || []).map((row) => ({
+      ...mapStudioRow(row),
+      ...(metaMap.get(row.id) || {}),
+    }));
   }
   return kvGet("studios", DEFAULT_STUDIOS);
 }
@@ -211,8 +255,15 @@ export async function getStudioById(studioId) {
       const list = await getStudios();
       return list[0] || DEFAULT_STUDIOS[0];
     }
-    const { data } = await supabase.from("studios").select("*").eq("id", studioId).maybeSingle();
-    return mapStudioRow(data);
+    const [stRes, metaRes] = await Promise.all([
+      supabase.from("studios").select("*").eq("id", studioId).maybeSingle(),
+      supabase.from("admin_config").select("id,brand_name").eq("id", `studio_meta_${studioId}`).maybeSingle(),
+    ]);
+    if (!stRes?.data) return null;
+    return {
+      ...mapStudioRow(stRes.data),
+      ...(metaRes?.data ? parseStudioMetaRow(metaRes.data) : {}),
+    };
   }
   const list = await getStudios();
   if (!studioId) return list[0] || DEFAULT_STUDIOS[0];
@@ -238,10 +289,11 @@ export async function saveStudio(studio) {
       passcode: studio.passcode || "1234",
       plan: studio.plan || "Free Trial",
       active: studio.active !== false,
-      cloudinary_cloud_name: studio.cloudinaryCloudName || "",
-      cloudinary_upload_preset: studio.cloudinaryUploadPreset || "",
+      cloudinary_cloud_name: (studio.cloudinaryCloudName || "").trim(),
+      cloudinary_upload_preset: (studio.cloudinaryUploadPreset || "").trim(),
       created_at: studio.createdAt || Date.now(),
     });
+    await saveStudioMetaCloud(studio);
     return studio;
   }
   const list = await getStudios();
@@ -276,6 +328,8 @@ export async function createStudio(data) {
     city: (data.city || "Hisar").trim(),
     whatsapp: (data.whatsapp || "").replace(/\D/g, ""),
     instagram: (data.instagram || "").trim(),
+    googleReviewUrl: (data.googleReviewUrl || "").trim(),
+    requireSocialGate: data.requireSocialGate !== false,
     initials,
     logoUrl: (data.logoUrl || "").trim(),
     passcode: (data.passcode || String(Math.floor(1000 + Math.random() * 9000))).trim(),
@@ -296,7 +350,10 @@ export async function updateStudio(studioId, patch) {
 
 export async function deleteStudio(studioId) {
   if (isCloudEnabled) {
-    await supabase.from("studios").delete().eq("id", studioId);
+    await Promise.all([
+      supabase.from("studios").delete().eq("id", studioId),
+      supabase.from("admin_config").delete().eq("id", `studio_meta_${studioId}`),
+    ]);
     return true;
   }
   const list = await getStudios();
@@ -567,10 +624,10 @@ export async function getLeads(weddingId = null, studioId = null) {
     const { data } = await q;
     return (data || [])
       .map(mapLeadRow)
-      .filter((l) => l && l.token !== "__FAMILY_SUBMIT__" && l.name !== "__FAMILY_SUBMIT__");
+      .filter((l) => l && l.token !== "__FAMILY_SUBMIT__" && l.name !== "__FAMILY_SUBMIT__" && l.name !== "__LEAD_SELFIE__");
   }
   const all = (await kvGet("guest_leads", [])).filter(
-    (l) => l && l.token !== "__FAMILY_SUBMIT__" && l.name !== "__FAMILY_SUBMIT__"
+    (l) => l && l.token !== "__FAMILY_SUBMIT__" && l.name !== "__FAMILY_SUBMIT__" && l.name !== "__LEAD_SELFIE__"
   );
   if (weddingId) return all.filter((l) => l.weddingId === weddingId);
   if (studioId) {
@@ -584,11 +641,14 @@ export async function getLeads(weddingId = null, studioId = null) {
 export async function deleteLead(leadId) {
   if (!leadId) return false;
   if (isCloudEnabled) {
-    await supabase.from("guest_leads").delete().eq("id", leadId);
+    await supabase.from("guest_leads").delete().in("id", [leadId, `__LEAD_SELFIE_${leadId}`]);
     return true;
   }
   const all = await kvGet("guest_leads", []);
-  await kvSet("guest_leads", all.filter((l) => l.id !== leadId));
+  await kvSet(
+    "guest_leads",
+    all.filter((l) => l.id !== leadId && l.id !== `__LEAD_SELFIE_${leadId}`)
+  );
   return true;
 }
 
@@ -813,4 +873,161 @@ export async function savePhotosBatch(photoList = []) {
   }
   for (const p of photoList) await savePhoto(p);
   return photoList;
+}
+
+// ================= GUEST SELFIE PERSISTENCE + 7-DAY POST-DOWNLOAD AUTO-CLEANUP =================
+export async function saveLeadSelfieMeta(leadId, weddingId, studioId, token, selfieUrl) {
+  if (!leadId || !weddingId || !selfieUrl) return null;
+  const metaId = `__LEAD_SELFIE_${leadId}`;
+  const payload = {
+    selfieUrl,
+    downloadedAt: null,
+    savedAt: Date.now(),
+  };
+  if (isCloudEnabled) {
+    try {
+      await supabase.from("guest_leads").upsert({
+        id: metaId,
+        wedding_id: weddingId,
+        studio_id: studioId || "",
+        name: "__LEAD_SELFIE__",
+        whatsapp: JSON.stringify(payload),
+        matched_count: 0,
+        enquired_booking: false,
+        token: token || "",
+        created_at: Date.now(),
+      });
+    } catch (e) {
+      console.warn("Selfie meta cloud save skipped:", e?.message || e);
+    }
+    return payload;
+  }
+  const all = await kvGet("guest_leads", []);
+  const next = all.filter((l) => l.id !== metaId);
+  next.unshift({
+    id: metaId,
+    weddingId,
+    studioId: studioId || "",
+    name: "__LEAD_SELFIE__",
+    whatsapp: JSON.stringify(payload),
+    matchedCount: 0,
+    enquiredBooking: false,
+    token: token || "",
+    createdAt: Date.now(),
+  });
+  await kvSet("guest_leads", next);
+  return payload;
+}
+
+export async function getLeadSelfieMeta(leadId) {
+  if (!leadId) return null;
+  const metaId = `__LEAD_SELFIE_${leadId}`;
+  try {
+    let raw = null;
+    if (isCloudEnabled) {
+      const { data } = await supabase
+        .from("guest_leads")
+        .select("whatsapp")
+        .eq("id", metaId)
+        .maybeSingle();
+      raw = data?.whatsapp || null;
+    } else {
+      const all = await kvGet("guest_leads", []);
+      const rec = all.find((l) => l.id === metaId);
+      raw = rec?.whatsapp || null;
+    }
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed.downloadedAt && Date.now() - parsed.downloadedAt >= SEVEN_DAYS_MS) {
+      return { ...parsed, expired: true };
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function markLeadDownloaded(leadId) {
+  if (!leadId) return;
+  const metaId = `__LEAD_SELFIE_${leadId}`;
+  const existing = (await getLeadSelfieMeta(leadId)) || {};
+  const nextPayload = {
+    selfieUrl: existing.selfieUrl || "",
+    savedAt: existing.savedAt || Date.now(),
+    downloadedAt: existing.downloadedAt || Date.now(),
+  };
+  if (isCloudEnabled) {
+    try {
+      await supabase
+        .from("guest_leads")
+        .update({ whatsapp: JSON.stringify(nextPayload) })
+        .eq("id", metaId);
+    } catch {
+      // ignore if meta row didn't exist
+    }
+    return;
+  }
+  const all = await kvGet("guest_leads", []);
+  const next = all.map((l) =>
+    l.id === metaId ? { ...l, whatsapp: JSON.stringify(nextPayload) } : l
+  );
+  await kvSet("guest_leads", next);
+}
+
+export async function cleanupExpiredLeadSelfies(weddingId = null) {
+  let cleaned = 0;
+  const now = Date.now();
+  try {
+    if (isCloudEnabled) {
+      let query = supabase
+        .from("guest_leads")
+        .select("id,whatsapp")
+        .eq("name", "__LEAD_SELFIE__");
+      if (weddingId) query = query.eq("wedding_id", weddingId);
+      const { data } = await query;
+      for (const row of data || []) {
+        try {
+          const parsed = JSON.parse(row.whatsapp || "{}");
+          if (parsed.downloadedAt && now - parsed.downloadedAt >= SEVEN_DAYS_MS) {
+            const parentLeadId = String(row.id).replace(/^__LEAD_SELFIE_/, "");
+            await supabase.from("guest_leads").delete().eq("id", row.id);
+            await supabase
+              .from("guest_leads")
+              .update({ selfie_embedding: null })
+              .eq("id", parentLeadId);
+            cleaned++;
+          }
+        } catch {
+          // ignore malformed meta
+        }
+      }
+      return cleaned;
+    }
+    const all = await kvGet("guest_leads", []);
+    const expiredMetaIds = new Set();
+    const expiredParentIds = new Set();
+    for (const row of all) {
+      if (row.name !== "__LEAD_SELFIE__") continue;
+      if (weddingId && row.weddingId !== weddingId) continue;
+      try {
+        const parsed = JSON.parse(row.whatsapp || "{}");
+        if (parsed.downloadedAt && now - parsed.downloadedAt >= SEVEN_DAYS_MS) {
+          expiredMetaIds.add(row.id);
+          expiredParentIds.add(String(row.id).replace(/^__LEAD_SELFIE_/, ""));
+          cleaned++;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (expiredMetaIds.size > 0) {
+      const next = all
+        .filter((l) => !expiredMetaIds.has(l.id))
+        .map((l) => (expiredParentIds.has(l.id) ? { ...l, selfieDescriptor: null } : l));
+      await kvSet("guest_leads", next);
+    }
+  } catch (e) {
+    console.warn("Selfie 7-day cleanup skipped:", e?.message || e);
+  }
+  return cleaned;
 }

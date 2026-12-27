@@ -35,7 +35,7 @@ import {
   getAllPhotosCount,
   getLeads,
 } from "../lib/db";
-import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
+import { isCloudEnabled, uploadImageToCloudinary, testCloudinaryConfig } from "../lib/cloudConfig";
 import { compressToHD } from "../lib/imageTools";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
@@ -69,6 +69,7 @@ export default function SuperAdmin() {
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState("");
   const [logoUploading, setLogoUploading] = useState(false);
+  const [cloudTest, setCloudTest] = useState({ testing: false, ok: null, msg: "" });
 
   const [showStudioModal, setShowStudioModal] = useState(false);
   const [editingStudioId, setEditingStudioId] = useState(null);
@@ -78,6 +79,8 @@ export default function SuperAdmin() {
     city: "Hisar, Haryana",
     whatsapp: "",
     instagram: "",
+      googleReviewUrl: "",
+      requireSocialGate: true,
     passcode: "",
     plan: "Free Trial",
     logoUrl: "",
@@ -143,6 +146,7 @@ export default function SuperAdmin() {
 
   function openAddModal() {
     setEditingStudioId(null);
+    setCloudTest({ testing: false, ok: null, msg: "" });
     setStudioForm({
       name: "",
       ownerName: "",
@@ -160,12 +164,15 @@ export default function SuperAdmin() {
 
   function openEditModal(st) {
     setEditingStudioId(st.id);
+    setCloudTest({ testing: false, ok: null, msg: "" });
     setStudioForm({
       name: st.name || "",
       ownerName: st.ownerName || "",
       city: st.city || "",
       whatsapp: st.whatsapp || "",
       instagram: st.instagram || "",
+      googleReviewUrl: st.googleReviewUrl || "",
+      requireSocialGate: st.requireSocialGate !== false,
       passcode: st.passcode || "1234",
       plan: st.plan || "Free Trial",
       logoUrl: st.logoUrl || "",
@@ -184,7 +191,7 @@ export default function SuperAdmin() {
       const uploadedUrl = await uploadImageToCloudinary(
         dataUrl,
         `studio_logo_${Date.now()}.jpg`,
-        null,
+        studioForm,
         "studio-logos"
       );
       setStudioForm((prev) => ({ ...prev, logoUrl: uploadedUrl }));
@@ -195,6 +202,24 @@ export default function SuperAdmin() {
     } finally {
       setLogoUploading(false);
       e.target.value = "";
+    }
+  }
+
+
+  async function handleTestCloudinary() {
+    setCloudTest({ testing: true, ok: null, msg: "Testing Cloudinary connection..." });
+    const res = await testCloudinaryConfig(
+      studioForm.cloudinaryCloudName,
+      studioForm.cloudinaryUploadPreset
+    );
+    if (res.ok) {
+      setCloudTest({
+        testing: false,
+        ok: true,
+        msg: `Connected! "${res.cloudName}" ready for uploads.`,
+      });
+    } else {
+      setCloudTest({ testing: false, ok: false, msg: res.error });
     }
   }
 
@@ -750,31 +775,71 @@ export default function SuperAdmin() {
                   </select>
                 </div>
               </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-300">
+                  Google Review Link (Optional — WhatsApp me auto add hoga)
+                </label>
+                <input
+                  placeholder="https://g.page/r/your-studio/review"
+                  value={studioForm.googleReviewUrl || ""}
+                  onChange={(e) =>
+                    setStudioForm({ ...studioForm, googleReviewUrl: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm text-white outline-none focus:border-[#00E5FF]"
+                />
+              </div>
+
               <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-                <p className="text-[11px] font-bold text-[#00E5FF]">
-                  Own Cloudinary Storage (Optional — Free 25 Credits/Studio)
-                </p>
-                <p className="text-[10px] text-slate-400">
-                  Khali chhodoge toh aapka default Cloudinary use hoga.
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-bold text-[#00E5FF]">
+                    Own Cloudinary Storage (Optional)
+                  </p>
+                  <button
+                    type="button"
+                    disabled={cloudTest.testing}
+                    onClick={handleTestCloudinary}
+                    className="rounded-lg border border-[#00E5FF]/40 bg-[#00E5FF]/15 px-2.5 py-1 text-[10px] font-extrabold text-[#00E5FF] transition hover:bg-[#00E5FF]/25 disabled:opacity-50"
+                  >
+                    {cloudTest.testing ? "Testing..." : "Test Connection"}
+                  </button>
+                </div>
+                <p className="mt-0.5 text-[10px] text-slate-400">
+                  Dono Cloud Name + Unsigned Preset bharo to is studio ki saari photos usi ke Cloudinary me jayengi; khali chhodoge toh aapka default Cloudinary use hoga.
                 </p>
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <input
                     placeholder="Cloud Name (e.g. dxyz123)"
                     value={studioForm.cloudinaryCloudName || ""}
-                    onChange={(e) =>
-                      setStudioForm({ ...studioForm, cloudinaryCloudName: e.target.value })
-                    }
+                    onChange={(e) => {
+                      setCloudTest({ testing: false, ok: null, msg: "" });
+                      setStudioForm({ ...studioForm, cloudinaryCloudName: e.target.value });
+                    }}
                     className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-[#00E5FF]"
                   />
                   <input
                     placeholder="Unsigned Preset"
                     value={studioForm.cloudinaryUploadPreset || ""}
-                    onChange={(e) =>
-                      setStudioForm({ ...studioForm, cloudinaryUploadPreset: e.target.value })
-                    }
+                    onChange={(e) => {
+                      setCloudTest({ testing: false, ok: null, msg: "" });
+                      setStudioForm({ ...studioForm, cloudinaryUploadPreset: e.target.value });
+                    }}
                     className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-white outline-none focus:border-[#00E5FF]"
                   />
                 </div>
+                {cloudTest.msg && (
+                  <p
+                    className={`mt-2 text-[11px] font-bold ${
+                      cloudTest.ok === true
+                        ? "text-emerald-400"
+                        : cloudTest.ok === false
+                        ? "text-rose-400"
+                        : "text-slate-300"
+                    }`}
+                  >
+                    {cloudTest.ok === true ? "✅ " : cloudTest.ok === false ? "⚠️ " : ""}
+                    {cloudTest.msg}
+                  </p>
+                )}
               </div>
               <button
                 type="submit"
