@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   Camera,
@@ -37,7 +38,7 @@ import {
 } from "../lib/db";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
-import SocialUnlockGate from "../components/SocialUnlockGate";
+import SocialUnlockGate, { getValidInstagramUrl } from "../components/SocialUnlockGate";
 import GuidedTour from "../components/GuidedTour";
 import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie, STRICT_FACE_THRESHOLD, BALANCED_FACE_THRESHOLD } from "../lib/faceEngine";
@@ -201,7 +202,7 @@ export default function GuestPortal() {
         let autoMatches = [];
         if (aiStatus.awsEnabled && activeSelfieUrl) {
           try {
-            const awsRes = await searchSelfieInAwsRekognition(weddingId, activeSelfieUrl, 82);
+            const awsRes = await searchSelfieInAwsRekognition(weddingId, activeSelfieUrl, 78);
             if (awsRes.ok) {
               const scoreMap = new Map((awsRes.matches || []).map((m) => [m.photoId, m.matchScore]));
               autoMatches = pList
@@ -332,7 +333,7 @@ export default function GuestPortal() {
 
       // PRIMARY ENGINE: AWS Rekognition (99.8% accuracy, 0.2s cloud search!)
       if (awsActive) {
-        const awsRes = await searchSelfieInAwsRekognition(weddingId, selfiePreview, strictMode ? 82 : 72);
+        const awsRes = await searchSelfieInAwsRekognition(weddingId, selfiePreview, 78);
         if (awsRes.ok) {
           const scoreMap = new Map((awsRes.matches || []).map((m) => [m.photoId, m.matchScore]));
           matches = allPhotos
@@ -1050,26 +1051,9 @@ export default function GuestPortal() {
               <p className="text-xs text-[#00E5FF]">
                 {matchedPhotos.length} HD Photos Matched • {wedding.title}
               </p>
-              <div className="mt-2 inline-flex rounded-xl border border-slate-800 bg-slate-900/80 p-0.5 text-[10px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => toggleMatchPrecision(true)}
-                  className={`rounded-lg px-2.5 py-1 transition ${strictMode ? "bg-[#00E5FF] text-[#070B14]" : "text-slate-400"}`}
-                >
-                  99% Exact Match
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleMatchPrecision(false)}
-                  className={`rounded-lg px-2.5 py-1 transition ${!strictMode ? "bg-[#FFD54F] text-[#070B14]" : "text-slate-400"}`}
-                >
-                  + Side / Far Shots
-                </button>
-              </div>
-              <p className="hidden">
-              </p>
+
             </div>
-            {matchedPhotos.length > 0 && (socialUnlocked || studio?.requireSocialGate === false || !studio?.instagram?.trim()) && (
+            {matchedPhotos.length > 0 && (socialUnlocked || studio?.requireSocialGate === false || !getValidInstagramUrl(studio?.instagram)) && (
               <button
                 disabled={downloadingAll}
                 onClick={() => downloadAllHD(matchedPhotos)}
@@ -1084,7 +1068,7 @@ export default function GuestPortal() {
           {matchedPhotos.length > 0 &&
           !socialUnlocked &&
           studio?.requireSocialGate !== false &&
-          Boolean(studio?.instagram?.trim()) ? (
+          Boolean(getValidInstagramUrl(studio?.instagram)) ? (
             <div className="mt-4 pb-28">
               <SocialUnlockGate
                 studio={studio}
@@ -1346,6 +1330,10 @@ export default function GuestPortal() {
         </div>
       )}
 
+      {/* ALL OVERLAYS PORTALED DIRECTLY TO document.body (GUARANTEED ON-SCREEN ON EVERY PHONE!) */}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <>
       {/* FLOATING INSTANT TOAST (ZERO LOADER) */}
       {quickToast && (
         <div className="pointer-events-none fixed left-1/2 top-20 z-[70] -translate-x-1/2 rounded-full border border-white/15 bg-[#0B1228]/95 px-4 py-2 text-xs font-bold text-white shadow-2xl backdrop-blur-xl animate-fade-up">
@@ -1701,6 +1689,10 @@ export default function GuestPortal() {
           </div>
         </div>
       )}
+
+          </>,
+          document.body
+        )}
 
       {/* SIMPLE HINGLISH INTERACTIVE GUIDE */}
       <GuidedTour

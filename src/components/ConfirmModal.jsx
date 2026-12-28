@@ -1,9 +1,11 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Trash2, X } from "lucide-react";
 
 /**
  * ConfirmModal — Stylish, Mobile-First In-App Confirmation Popup
- * Replaces all ugly browser window.confirm() dialogs across ShadiSnap AI.
+ * Rendered via React Portal directly on document.body so it ALWAYS opens
+ * right on top of the current mobile/desktop screen (never displaced by scroll/transform).
  */
 export default function ConfirmModal({
   open,
@@ -16,7 +18,7 @@ export default function ConfirmModal({
   onConfirm,
   onCancel,
 }) {
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const isDanger = variant === "danger";
   const isWarning = variant === "warning";
@@ -39,14 +41,14 @@ export default function ConfirmModal({
     ? "bg-[#FBBF24] text-[#050816] hover:bg-amber-300 shadow-lg shadow-amber-500/25"
     : "bg-[#38BDF8] text-[#050816] hover:bg-sky-300 shadow-lg shadow-sky-500/25";
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[120] flex items-end justify-center bg-black/80 p-3 backdrop-blur-md sm:items-center sm:p-4"
       onClick={onCancel}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`glass-card relative w-full max-w-sm rounded-3xl border ${borderClass} p-6 text-center shadow-2xl animate-fade-up pb-[max(1.5rem,env(safe-area-inset-bottom))]`}
+        className={`glass-card relative w-full max-w-sm rounded-3xl border ${borderClass} bg-[#0A1228] p-6 text-center shadow-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]`}
       >
         <button
           type="button"
@@ -91,6 +93,7 @@ export default function ConfirmModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

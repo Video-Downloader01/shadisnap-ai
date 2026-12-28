@@ -10,21 +10,31 @@ import {
 
 const MIN_AWAY_SECONDS = 5;
 
-function buildInstagramUrl(raw) {
-  const clean = (raw || "").trim();
+export function getValidInstagramUrl(raw) {
+  const clean = String(raw || "").trim();
   if (!clean) return "";
-  if (/^https?:\/\/(www\.)?instagram\.com\//i.test(clean)) return clean;
-  if (/^https?:\/\//i.test(clean)) return ""; // block non-instagram/unsafe URLs
+  // Full instagram.com URL (with or without www/query params)
+  if (/^https?:\/\/(www\.)?instagram\.com\/[a-zA-Z0-9._]+/i.test(clean)) {
+    return clean;
+  }
+  // Bare instagram.com/username without https://
+  if (/^(www\.)?instagram\.com\/[a-zA-Z0-9._]+/i.test(clean)) {
+    return `https://${clean.replace(/^https?:\/\//i, "")}`;
+  }
+  // Block any other non-Instagram protocol/URL (safety)
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(clean) || clean.includes("://")) {
+    return "";
+  }
+  // Plain handle like "@royalstudio" or "royalstudio"
   const handle = clean
     .replace(/^@+/, "")
-    .replace(/^instagram\.com\//i, "")
     .replace(/[^a-zA-Z0-9._]/g, "")
     .replace(/\/+$/, "");
-  return handle ? `https://www.instagram.com/${handle}/` : "";
+  return handle.length >= 2 ? `https://www.instagram.com/${handle}/` : "";
 }
 
 export default function SocialUnlockGate({ studio, weddingId, photoCount = 0, onUnlocked }) {
-  const instaUrl = buildInstagramUrl(studio?.instagram);
+  const instaUrl = getValidInstagramUrl(studio?.instagram);
   const [visitStartedAt, setVisitStartedAt] = useState(null);
   const [awaySeconds, setAwaySeconds] = useState(0);
   const [autoUnlocking, setAutoUnlocking] = useState(false);
@@ -101,7 +111,6 @@ export default function SocialUnlockGate({ studio, weddingId, photoCount = 0, on
     };
   }, [visitStartedAt]);
 
-  // If studio has NO Instagram linked, never show this gate!
   if (!instaUrl) {
     return null;
   }
@@ -131,7 +140,7 @@ export default function SocialUnlockGate({ studio, weddingId, photoCount = 0, on
   };
 
   return (
-    <div className="mt-4 animate-fade-up">
+    <div className="mt-4">
       <div className="glass-card relative overflow-hidden rounded-3xl border border-[#38BDF8]/35 p-5 shadow-2xl">
         <div className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-[#EC4899]/15 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-12 -left-12 h-36 w-36 rounded-full bg-[#38BDF8]/15 blur-3xl" />
@@ -148,7 +157,9 @@ export default function SocialUnlockGate({ studio, weddingId, photoCount = 0, on
           <h2 className="mt-3 text-lg font-extrabold text-white">
             {autoUnlocking
               ? "Unlocking Your HD Photos..."
-              : `${photoCount > 0 ? `${photoCount} HD Photos Ready` : "Unlock Your HD Photos"}`}
+              : photoCount > 0
+              ? `${photoCount} HD Photos Ready`
+              : "Unlock Your HD Photos"}
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-300">
             <strong className="text-[#FBBF24]">{studio?.name}</strong> ko Instagram par Follow karein —

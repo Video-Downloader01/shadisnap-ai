@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { HelpCircle, X, ChevronRight, ChevronLeft, Sparkles } from "lucide-react";
 
 /**
  * GuidedTour — Mobile-First Interactive Step-by-Step Guide
- * Mobile (<640px): Always renders cleanly docked at bottom with full viewport safety (zero clipping).
- * Desktop (>=640px): Smart spotlight ring + safe viewport-clamped floating card.
+ * Portaled directly to document.body so the Guide button and Guide sheet
+ * ALWAYS stay anchored to the exact visible screen (zero scroll-down bug!).
  */
 export default function GuidedTour({
   tourKey,
@@ -45,7 +46,7 @@ export default function GuidedTour({
   const activeStep = steps[stepIdx] || null;
 
   const measureTarget = useCallback(() => {
-    if (!open || !activeStep || !activeStep.selector) {
+    if (!open || !activeStep || !activeStep.selector || isMobile) {
       setRect(null);
       return;
     }
@@ -71,7 +72,7 @@ export default function GuidedTour({
     update();
     const t = setTimeout(update, 350);
     return () => clearTimeout(t);
-  }, [open, activeStep]);
+  }, [open, activeStep, isMobile]);
 
   useEffect(() => {
     const cleanup = measureTarget();
@@ -107,11 +108,11 @@ export default function GuidedTour({
     if (stepIdx > 0) setStepIdx((i) => i - 1);
   }
 
-  if (!steps.length) return null;
+  if (!steps.length || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <>
-      {/* Floating "? Guide" Button */}
+      {/* Floating "? Guide" Button — Portaled to body so always visible on screen */}
       <button
         type="button"
         onClick={() => {
@@ -128,13 +129,11 @@ export default function GuidedTour({
       {/* Mobile-First Bottom Sheet / Desktop Centered Modal */}
       {open && activeStep && (
         <div className="fixed inset-0 z-[120] flex items-end justify-center p-3 sm:items-center sm:p-4">
-          {/* Dim backdrop */}
           <div
             onClick={closeTour}
             className="fixed inset-0 bg-[#020510]/80 backdrop-blur-[3px]"
           />
 
-          {/* Glowing Spotlight Ring on target element (desktop & visible mobile targets) */}
           {rect && !isMobile && (
             <div
               className="pointer-events-none fixed z-[121] rounded-2xl border-2 border-[#FBBF24] shadow-[0_0_0_9999px_rgba(2,5,16,0.58),0_0_28px_rgba(251,191,36,0.55)] transition-all duration-300"
@@ -147,7 +146,6 @@ export default function GuidedTour({
             />
           )}
 
-          {/* Responsive Guide Card — ZERO off-screen clipping on any phone! */}
           <div className="relative z-[122] w-full max-w-md max-h-[82dvh] overflow-y-auto rounded-3xl border border-[#FBBF24]/50 bg-[#0A1228] p-5 text-left shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FBBF24]/15 px-3 py-1 text-[11px] font-extrabold text-[#FBBF24]">
@@ -167,7 +165,6 @@ export default function GuidedTour({
             <h4 className="mt-3 text-base font-extrabold text-white">{activeStep.title}</h4>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-300">{activeStep.desc}</p>
 
-            {/* Step progress dots */}
             <div className="mt-4 flex items-center gap-1.5">
               {steps.map((_, i) => (
                 <span
@@ -211,6 +208,7 @@ export default function GuidedTour({
           </div>
         </div>
       )}
-    </>
+    </>,
+    document.body
   );
 }
