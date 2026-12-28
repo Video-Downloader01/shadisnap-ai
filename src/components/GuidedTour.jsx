@@ -2,9 +2,9 @@ import React, { useEffect, useState, useCallback } from "react";
 import { HelpCircle, X, ChevronRight, ChevronLeft, Sparkles } from "lucide-react";
 
 /**
- * GuidedTour — Interactive Step-by-Step Spotlight Guide in Simple Hinglish
- * Highlights exact buttons/sections using [data-tour="..."] attributes.
- * Includes Next, Back, Skip Tour, and a floating "? Guide" trigger button.
+ * GuidedTour — Mobile-First Interactive Step-by-Step Guide
+ * Mobile (<640px): Always renders cleanly docked at bottom with full viewport safety (zero clipping).
+ * Desktop (>=640px): Smart spotlight ring + safe viewport-clamped floating card.
  */
 export default function GuidedTour({
   tourKey,
@@ -15,8 +15,17 @@ export default function GuidedTour({
   const [open, setOpen] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState(null);
+  const [isMobile, setIsMobile] = useState(
+    typeof window !== "undefined" ? window.innerWidth < 640 : true
+  );
 
   const storageKey = `ss_tour_done_${tourKey}`;
+
+  useEffect(() => {
+    const check = () => setIsMobile(window.innerWidth < 640);
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
 
   useEffect(() => {
     if (!autoStart || !steps.length) return;
@@ -36,11 +45,7 @@ export default function GuidedTour({
   const activeStep = steps[stepIdx] || null;
 
   const measureTarget = useCallback(() => {
-    if (!open || !activeStep) {
-      setRect(null);
-      return;
-    }
-    if (!activeStep.selector) {
+    if (!open || !activeStep || !activeStep.selector) {
       setRect(null);
       return;
     }
@@ -52,12 +57,12 @@ export default function GuidedTour({
     el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
     const update = () => {
       const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
+      if (r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight) {
         setRect({
           top: Math.max(8, r.top - 6),
           left: Math.max(8, r.left - 6),
           width: Math.min(window.innerWidth - 16, r.width + 12),
-          height: r.height + 12,
+          height: Math.min(window.innerHeight - 16, r.height + 12),
         });
       } else {
         setRect(null);
@@ -104,36 +109,6 @@ export default function GuidedTour({
 
   if (!steps.length) return null;
 
-  // Smart tooltip vertical placement (below target if space, else above, else centered)
-  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  let cardStyle = {
-    left: "50%",
-    top: "50%",
-    transform: "translate(-50%, -50%)",
-  };
-  if (rect) {
-    const spaceBelow = vh - (rect.top + rect.height);
-    if (spaceBelow > 235) {
-      cardStyle = {
-        left: "50%",
-        top: `${Math.min(vh - 220, rect.top + rect.height + 14)}px`,
-        transform: "translateX(-50%)",
-      };
-    } else if (rect.top > 235) {
-      cardStyle = {
-        left: "50%",
-        top: `${Math.max(14, rect.top - 215)}px`,
-        transform: "translateX(-50%)",
-      };
-    } else {
-      cardStyle = {
-        left: "50%",
-        bottom: "20px",
-        transform: "translateX(-50%)",
-      };
-    }
-  }
-
   return (
     <>
       {/* Floating "? Guide" Button */}
@@ -144,25 +119,25 @@ export default function GuidedTour({
           setOpen(true);
         }}
         title={`${title} — Step-by-Step Guide`}
-        className="fixed bottom-20 right-4 z-40 flex items-center gap-1.5 rounded-full border border-[#38BDF8]/50 bg-[#0A132C]/92 px-3.5 py-2 text-xs font-extrabold text-[#7DD3FC] shadow-xl shadow-sky-950/60 backdrop-blur-xl transition hover:scale-105 hover:border-[#FBBF24] hover:text-[#FBBF24] sm:bottom-6 sm:right-6"
+        className="fixed bottom-20 right-3.5 z-40 flex items-center gap-1.5 rounded-full border border-[#38BDF8]/50 bg-[#0A132C]/95 px-3.5 py-2 text-xs font-extrabold text-[#7DD3FC] shadow-xl shadow-sky-950/60 backdrop-blur-xl transition hover:scale-105 hover:border-[#FBBF24] hover:text-[#FBBF24] sm:bottom-6 sm:right-6"
       >
         <HelpCircle className="h-4 w-4" />
         <span>Guide</span>
       </button>
 
-      {/* Spotlight Overlay & Tooltip */}
+      {/* Mobile-First Bottom Sheet / Desktop Centered Modal */}
       {open && activeStep && (
-        <div className="fixed inset-0 z-[90]">
+        <div className="fixed inset-0 z-[120] flex items-end justify-center p-3 sm:items-center sm:p-4">
           {/* Dim backdrop */}
           <div
             onClick={closeTour}
-            className="fixed inset-0 bg-[#020510]/75 backdrop-blur-[2px] transition-opacity"
+            className="fixed inset-0 bg-[#020510]/80 backdrop-blur-[3px]"
           />
 
-          {/* Glowing Spotlight Ring around Target Element */}
-          {rect && (
+          {/* Glowing Spotlight Ring on target element (desktop & visible mobile targets) */}
+          {rect && !isMobile && (
             <div
-              className="pointer-events-none fixed z-[91] rounded-2xl border-2 border-[#FBBF24] shadow-[0_0_0_9999px_rgba(2,5,16,0.68),0_0_28px_rgba(251,191,36,0.55)] transition-all duration-300"
+              className="pointer-events-none fixed z-[121] rounded-2xl border-2 border-[#FBBF24] shadow-[0_0_0_9999px_rgba(2,5,16,0.58),0_0_28px_rgba(251,191,36,0.55)] transition-all duration-300"
               style={{
                 top: `${rect.top}px`,
                 left: `${rect.left}px`,
@@ -172,20 +147,18 @@ export default function GuidedTour({
             />
           )}
 
-          {/* Hinglish Step Card */}
-          <div
-            style={cardStyle}
-            className="fixed z-[92] w-[92vw] max-w-sm rounded-3xl border border-[#FBBF24]/50 bg-[#0A1228]/96 p-5 text-left shadow-2xl backdrop-blur-xl animate-fade-up"
-          >
+          {/* Responsive Guide Card — ZERO off-screen clipping on any phone! */}
+          <div className="relative z-[122] w-full max-w-md max-h-[82dvh] overflow-y-auto rounded-3xl border border-[#FBBF24]/50 bg-[#0A1228] p-5 text-left shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FBBF24]/15 px-2.5 py-0.5 text-[11px] font-extrabold text-[#FBBF24]">
-                <Sparkles className="h-3 w-3" />
-                Step {stepIdx + 1} / {steps.length}
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FBBF24]/15 px-3 py-1 text-[11px] font-extrabold text-[#FBBF24]">
+                <Sparkles className="h-3.5 w-3.5" />
+                Step {stepIdx + 1} of {steps.length}
               </span>
               <button
                 type="button"
                 onClick={closeTour}
-                className="rounded-full p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                aria-label="Close Guide"
+                className="rounded-full bg-white/5 p-1.5 text-slate-300 hover:bg-white/15 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -200,19 +173,19 @@ export default function GuidedTour({
                 <span
                   key={i}
                   className={`h-1.5 rounded-full transition-all ${
-                    i === stepIdx ? "w-5 bg-[#FBBF24]" : "w-1.5 bg-white/20"
+                    i === stepIdx ? "w-6 bg-[#FBBF24]" : "w-1.5 bg-white/20"
                   }`}
                 />
               ))}
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-2">
+            <div className="mt-5 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={closeTour}
-                className="rounded-xl px-2.5 py-2 text-xs font-bold text-slate-400 hover:text-white"
+                className="rounded-xl px-3 py-2 text-xs font-bold text-slate-400 hover:text-white"
               >
-                Skip All
+                Skip
               </button>
 
               <div className="flex items-center gap-2">
@@ -220,7 +193,7 @@ export default function GuidedTour({
                   <button
                     type="button"
                     onClick={handlePrev}
-                    className="flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10"
+                    className="flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-bold text-slate-200 hover:bg-white/10"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" /> Back
                   </button>
@@ -228,9 +201,9 @@ export default function GuidedTour({
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="btn-royal flex items-center gap-1 rounded-xl px-4 py-2 text-xs"
+                  className="btn-royal flex items-center gap-1 rounded-xl px-4 py-2.5 text-xs"
                 >
-                  {stepIdx === steps.length - 1 ? "Samajh Gaya ✓" : "Next"}
+                  {stepIdx === steps.length - 1 ? "Done ✓" : "Next"}
                   {stepIdx < steps.length - 1 && <ChevronRight className="h-3.5 w-3.5" />}
                 </button>
               </div>

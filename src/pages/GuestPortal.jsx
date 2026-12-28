@@ -657,7 +657,7 @@ export default function GuestPortal() {
     setCustomNote("");
     flashQuickToast("✨ Edit request studio ko bhej diya!");
 
-    updatePhoto(targetId, { editTags: nextTags, editNote: nextNote }).catch((err) => {
+    updatePhoto(targetId, { editTags: nextTags, editNote: nextNote, editStatus: nextTags.length || nextNote ? "pending" : "none" }).catch((err) => {
       console.error("Edit request sync failed", err);
     });
   }
@@ -1069,7 +1069,7 @@ export default function GuestPortal() {
               <p className="hidden">
               </p>
             </div>
-            {matchedPhotos.length > 0 && (socialUnlocked || studio?.requireSocialGate === false || (!studio?.instagram?.trim() && !studio?.googleReviewUrl?.trim())) && (
+            {matchedPhotos.length > 0 && (socialUnlocked || studio?.requireSocialGate === false || !studio?.instagram?.trim()) && (
               <button
                 disabled={downloadingAll}
                 onClick={() => downloadAllHD(matchedPhotos)}
@@ -1084,23 +1084,21 @@ export default function GuestPortal() {
           {matchedPhotos.length > 0 &&
           !socialUnlocked &&
           studio?.requireSocialGate !== false &&
-          (studio?.instagram?.trim() || studio?.googleReviewUrl?.trim()) ? (
-            <div className="mt-5">
-              <div className="grid grid-cols-3 gap-2 opacity-55 blur-[5px] pointer-events-none select-none">
-                {matchedPhotos.slice(0, 6).map((p) => (
+          Boolean(studio?.instagram?.trim()) ? (
+            <div className="mt-4 pb-28">
+              <SocialUnlockGate
+                studio={studio}
+                weddingId={weddingId}
+                photoCount={matchedPhotos.length}
+                onUnlocked={() => setSocialUnlocked(true)}
+              />
+              <div className="mt-4 grid grid-cols-3 gap-2 opacity-45 blur-[5px] pointer-events-none select-none">
+                {matchedPhotos.slice(0, 3).map((p) => (
                   <div key={p.id} className="aspect-square overflow-hidden rounded-xl bg-slate-900">
                     <img src={p.dataUrl || p.url} alt="" className="h-full w-full object-cover" />
                   </div>
                 ))}
               </div>
-              <SocialUnlockGate
-                studio={studio}
-                weddingId={weddingId}
-                onUnlocked={(info) => {
-                  setSocialUnlocked(true);
-                  if (info?.reviewerName && !guestName) setGuestName(info.reviewerName);
-                }}
-              />
             </div>
           ) : matchedPhotos.length === 0 ? (
             <div className="glass-card mt-6 rounded-3xl p-8 text-center">
@@ -1316,11 +1314,15 @@ export default function GuestPortal() {
                     <Heart className={`h-3.5 w-3.5 ${p.albumSelected ? "fill-white" : ""}`} />
                   </button>
                 </div>
-                {p.editTags?.length > 0 && (
-                  <span className="absolute bottom-2 left-2 rounded-full bg-amber-500/90 px-2 py-0.5 text-[10px] font-bold text-[#070B14]">
+                {p.editTags?.length > 0 ? (
+                  <span className="absolute bottom-2 left-2 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[10px] font-bold text-[#070B14] shadow">
                     Edit Requested
                   </span>
-                )}
+                ) : p.editStatus === "fixed" ? (
+                  <span className="absolute bottom-2 left-2 rounded-full bg-emerald-500/95 px-2.5 py-0.5 text-[10px] font-extrabold text-[#050816] shadow">
+                    ✓ Edited & Ready
+                  </span>
+                ) : null}
               </div>
             ))}
           </div>
@@ -1443,6 +1445,11 @@ export default function GuestPortal() {
                   <Heart className="h-3.5 w-3.5 fill-white" /> Selected
                 </span>
               )}
+              {lightboxSource === "family" && activePhoto.editStatus === "fixed" && !(activePhoto.editTags?.length > 0) && (
+                <span className="absolute left-3 top-3 rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-extrabold text-[#050816] shadow-lg">
+                  ✓ Edited & Updated
+                </span>
+              )}
             </div>
 
             {lightboxList.length > 1 && (
@@ -1543,18 +1550,28 @@ export default function GuestPortal() {
         </div>
       )}
 
-      {/* REQUEST EDIT BOTTOM SHEET */}
+      {/* REQUEST EDIT BOTTOM SHEET (Mobile-First, Always Above Lightbox) */}
       {editModalPhoto && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-3xl border border-[#FFD54F]/40 p-5">
+        <div
+          onClick={() => setEditModalPhoto(null)}
+          className="fixed inset-0 z-[110] flex items-end justify-center bg-black/80 p-3 backdrop-blur-md sm:items-center sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-card w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl border border-[#FFD54F]/45 bg-[#0A1228] p-5 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+          >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Request Photo Editing</h3>
-              <button onClick={() => setEditModalPhoto(null)} className="text-slate-400">
+              <h3 className="text-base font-extrabold text-white">Request Photo Editing</h3>
+              <button
+                type="button"
+                onClick={() => setEditModalPhoto(null)}
+                className="rounded-full bg-white/5 p-1.5 text-slate-300 hover:bg-white/15 hover:text-white"
+              >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              Select kya fix karna hai — photographer ke dashboard me direct note chala jayega:
+              Jo fix karwana hai select karein — note studio ko direct mil jayega.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {EDIT_TAGS.map((tag) => {
@@ -1599,7 +1616,7 @@ export default function GuestPortal() {
 
       {/* CUSTOM DELETE CONFIRMATION POPUP */}
       {confirmDeletePhoto && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+        <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/80 p-3 backdrop-blur-md sm:items-center sm:p-4">
           <div className="glass-card w-full max-w-sm rounded-3xl border border-rose-500/45 p-6 text-center shadow-2xl animate-fade-up">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/20 text-rose-400">
               <Trash2 className="h-6 w-6" />
@@ -1637,7 +1654,7 @@ export default function GuestPortal() {
 
       {/* FAMILY FINAL SUBMIT CONFIRMATION POPUP */}
       {showSubmitModal && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+        <div className="fixed inset-0 z-[110] flex items-end justify-center bg-black/80 p-3 backdrop-blur-md sm:items-center sm:p-4">
           <div className="glass-card w-full max-w-sm rounded-3xl border border-[#FBBF24]/50 p-6 text-center shadow-2xl animate-fade-up">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FBBF24]/20 text-[#FBBF24]">
               <CheckCircle2 className="h-6 w-6" />

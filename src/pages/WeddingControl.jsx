@@ -64,6 +64,7 @@ import {
 } from "../lib/imageTools";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import GuidedTour from "../components/GuidedTour";
+import ConfirmModal from "../components/ConfirmModal";
 import { isTimedSessionValid } from "../lib/security";
 
 const STANDEE_THEMES = [
@@ -253,6 +254,7 @@ export default function WeddingControl() {
   const [familySubmission, setFamilySubmission] = useState(null);
   const [showFamilySubmitPopup, setShowFamilySubmitPopup] = useState(false);
   const [scanningPhotoId, setScanningPhotoId] = useState(null);
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   // Upload mode: "turbo-only" (fastest for 500-900 photos, scan after) | "upload-and-ai" (instant scan during upload)
   const [uploadMode, setUploadMode] = useState("turbo-only");
@@ -597,14 +599,20 @@ export default function WeddingControl() {
     }
   }
 
-  async function handleDeleteLead(lead) {
+  function handleDeleteLead(lead) {
     if (!lead) return;
-    if (!window.confirm(`"${lead.name || "Guest"}" (${lead.whatsapp || ""}) ka contact delete karein?`)) {
-      return;
-    }
-    setLeads((prev) => prev.filter((l) => l.id !== lead.id));
-    await deleteLead(lead.id);
-    flashCopy("Contact deleted!");
+    setConfirmDialog({
+      title: "Delete Guest Contact?",
+      message: `"${lead.name || "Guest"}" (${lead.whatsapp || "No number"}) ko leads list se permanently remove karein?`,
+      confirmLabel: "Yes, Delete",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        setLeads((prev) => prev.filter((l) => l.id !== lead.id));
+        await deleteLead(lead.id);
+        flashCopy("Contact deleted!");
+      },
+    });
   }
 
   function dismissFamilySubmitPopup() {
@@ -768,6 +776,15 @@ export default function WeddingControl() {
     }
   }
 
+  function normalizePhotoKey(name) {
+    return String(name || "")
+      .toLowerCase()
+      .replace(/\.[^.]+$/, "")
+      .replace(/([_-]?(edited|edit|final|retouched|fixed))+$/i, "")
+      .replace(/\s*\(\d+\)$/, "")
+      .trim();
+  }
+
   async function handleReplaceEdited(e) {
     const files = Array.from(e.target.files || []).filter(
       (f) => f.type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name)
@@ -775,7 +792,11 @@ export default function WeddingControl() {
     if (!files.length) return;
     let replaced = 0;
     for (const file of files) {
-      const match = photos.find((p) => p.fileName.toLowerCase() === file.name.toLowerCase());
+      const exactKey = file.name.toLowerCase();
+      const baseKey = normalizePhotoKey(file.name);
+      const match =
+        photos.find((p) => (p.fileName || "").toLowerCase() === exactKey) ||
+        photos.find((p) => normalizePhotoKey(p.fileName) === baseKey);
       if (match) {
         const { blob } = await compressToHDBlob(file, 1800, 0.92);
         const finalUrl = await uploadImageToCloudinary(blob, file.name, studio, id);
@@ -783,13 +804,17 @@ export default function WeddingControl() {
           dataUrl: finalUrl,
           editTags: [],
           editNote: "",
-          editedFixed: true,
+          editStatus: "fixed",
         });
         replaced++;
       }
     }
     e.target.value = "";
-    flashCopy(`${replaced} Edited Photo(s) Replaced!`);
+    flashCopy(
+      replaced > 0
+        ? `✅ ${replaced} Edited Photo(s) Updated Live for Family!`
+        : "No matching filenames found — keep original filenames when exporting."
+    );
     refresh();
   }
 
@@ -800,7 +825,7 @@ export default function WeddingControl() {
       dataUrl: cloudFixedUrl,
       editTags: [],
       editNote: "",
-      editedFixed: true,
+      editStatus: "fixed",
     });
     flashCopy(`AI Light Fix applied to ${photo.fileName}`);
     refresh();
@@ -1585,11 +1610,19 @@ export default function WeddingControl() {
               </h2>
               {photos.length > 0 && (
                 <button
-                  onClick={async () => {
-                    if (!window.confirm("Clear ALL photos from cloud storage? (Leads stay safe)")) return;
-                    await Promise.all([clearWeddingPhotosOnly(wedding.id), deleteWeddingAwsCollection(wedding.id)]);
-                    flashCopy("Photos Cleared! Leads Safe.");
-                    refresh();
+                  onClick={() => {
+                    setConfirmDialog({
+                      title: "Clear All Wedding Photos?",
+                      message: "Is wedding ki saari cloud photos delete ho jayengi. Guest leads safe rahenge.",
+                      confirmLabel: "Clear Storage",
+                      variant: "danger",
+                      onConfirm: async () => {
+                        setConfirmDialog(null);
+                        await Promise.all([clearWeddingPhotosOnly(wedding.id), deleteWeddingAwsCollection(wedding.id)]);
+                        flashCopy("Photos Cleared! Leads Safe.");
+                        refresh();
+                      },
+                    });
                   }}
                   className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-bold text-rose-300 hover:bg-rose-500/25"
                 >
@@ -1844,10 +1877,20 @@ export default function WeddingControl() {
         ]}
       />
 
+      <ConfirmModal
+        open={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        variant={confirmDialog?.variant || "danger"}
+        onConfirm={() => confirmDialog?.onConfirm?.()}
+        onCancel={() => setConfirmDialog(null)}
+      />
+
       {/* Edit Wedding Modal */}
       {showEditModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-3xl border border-slate-700 p-6">
+          <div className="glass-card w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl border border-slate-700 p-6">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-white">Edit Wedding Details</h3>
               <button

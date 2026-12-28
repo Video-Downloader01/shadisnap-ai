@@ -37,6 +37,7 @@ import { compressToHD } from "../lib/imageTools";
 import Luxury3DBackground from "../components/Luxury3DBackground";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import GuidedTour from "../components/GuidedTour";
+import ConfirmModal from "../components/ConfirmModal";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -69,6 +70,7 @@ export default function StudioHome() {
   const [editingWeddingId, setEditingWeddingId] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [logoUploading, setLogoUploading] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   const [weddingForm, setWeddingForm] = useState({
     title: "",
@@ -230,15 +232,23 @@ export default function StudioHome() {
     setShowSettings(false);
   }
 
-  async function handleDeleteWedding(e, id, title) {
+  function handleDeleteWedding(e, id, title) {
     e.stopPropagation();
     if (!isProStudio && !isSuperAdminSession) {
       setShowProUpgradeModal(true);
       return;
     }
-    if (!window.confirm(`Delete "${title}" and all its photos?`)) return;
-    await deleteWedding(id);
-    refresh();
+    setConfirmDialog({
+      title: "Delete Wedding?",
+      message: `"${title}" aur iski saari uploaded photos permanently delete ho jayengi.`,
+      confirmLabel: "Yes, Delete",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        await deleteWedding(id);
+        refresh();
+      },
+    });
   }
 
   if (loading) {
@@ -494,7 +504,7 @@ export default function StudioHome() {
       {/* Add / Edit Wedding Modal */}
       {showWeddingModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-md rounded-3xl border border-slate-700 p-6">
+          <div className="glass-card w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl border border-slate-700 p-6">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-white">
                 {editingWeddingId ? "Edit Wedding Details" : "+ Create New Wedding"}

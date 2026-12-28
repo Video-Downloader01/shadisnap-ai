@@ -40,6 +40,7 @@ import { compressToHD } from "../lib/imageTools";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import GuidedTour from "../components/GuidedTour";
+import ConfirmModal from "../components/ConfirmModal";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -70,6 +71,7 @@ export default function SuperAdmin() {
   const [toast, setToast] = useState("");
   const [logoUploading, setLogoUploading] = useState(false);
   const [cloudTest, setCloudTest] = useState({ testing: false, ok: null, msg: "" });
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   const [showStudioModal, setShowStudioModal] = useState(false);
   const [editingStudioId, setEditingStudioId] = useState(null);
@@ -249,26 +251,39 @@ export default function SuperAdmin() {
   async function handleToggleProPlan(st) {
     const isCurrentlyPro = /pro|unlimited|paid|enterprise/i.test(st.plan || "");
     const nextPlan = isCurrentlyPro ? "Free Trial" : "Pro Unlimited (₹4,999/yr)";
-    if (
-      isCurrentlyPro &&
-      !window.confirm(`"${st.name}" ko wapas Free Trial plan par shift karna hai?`)
-    ) {
+    if (isCurrentlyPro) {
+      setConfirmDialog({
+        title: "Shift to Free Trial?",
+        message: `"${st.name}" ko Pro Unlimited se wapas Free Trial plan par shift karein?`,
+        confirmLabel: "Shift Plan",
+        variant: "warning",
+        onConfirm: async () => {
+          setConfirmDialog(null);
+          await updateStudio(st.id, { plan: nextPlan, active: true });
+          notify(`${st.name} moved to Free Trial`);
+          refresh();
+        },
+      });
       return;
     }
     await updateStudio(st.id, { plan: nextPlan, active: true });
-    notify(
-      isCurrentlyPro
-        ? `${st.name} moved to Free Trial`
-        : `⚡ ${st.name} upgraded to Pro Unlimited!`
-    );
+    notify(`⚡ ${st.name} upgraded to Pro Unlimited!`);
     refresh();
   }
 
-  async function handleDeleteStudio(st) {
-    if (!window.confirm(`"${st.name}" aur iski saari weddings delete karni hain?`)) return;
-    await deleteStudio(st.id);
-    notify("Studio Deleted");
-    refresh();
+  function handleDeleteStudio(st) {
+    setConfirmDialog({
+      title: "Delete Client Studio?",
+      message: `"${st.name}" aur iski saari weddings permanently delete ho jayengi.`,
+      confirmLabel: "Yes, Delete",
+      variant: "danger",
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        await deleteStudio(st.id);
+        notify("Studio Deleted");
+        refresh();
+      },
+    });
   }
 
   async function handleSaveAdmin(e) {
@@ -632,10 +647,20 @@ export default function SuperAdmin() {
         ]}
       />
 
+      <ConfirmModal
+        open={Boolean(confirmDialog)}
+        title={confirmDialog?.title}
+        message={confirmDialog?.message}
+        confirmLabel={confirmDialog?.confirmLabel}
+        variant={confirmDialog?.variant || "danger"}
+        onConfirm={() => confirmDialog?.onConfirm?.()}
+        onCancel={() => setConfirmDialog(null)}
+      />
+
       {/* Add / Edit Studio Modal */}
       {showStudioModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
-          <div className="glass-card my-auto w-full max-w-md rounded-3xl border border-slate-700 p-6">
+          <div className="glass-card my-auto w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl border border-slate-700 p-6">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-white">
                 {editingStudioId ? "Edit Client Studio" : "+ Add New Photo Studio"}

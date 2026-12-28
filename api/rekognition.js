@@ -1,9 +1,34 @@
-// Zero-Dependency AWS Rekognition Serverless API (Vercel Node.js Runtime)
-// Uses native Node crypto AWS Signature V4 — ZERO npm packages required!
-// Tuned for Indian Weddings: QualityFilter "NONE" (indexes candid/group/dim faces) + 82% default threshold
+// Zero-Dependency Hardened AWS Rekognition Serverless API (Vercel Node.js Runtime)
+// Native Node crypto AWS Signature V4 + SSRF Guard + Rate Limiter + Payload Caps
 import crypto from "crypto";
 
 const SERVICE = "rekognition";
+const MAX_BASE64_LEN = 8 * 1024 * 1024; // ~6MB binary image max
+const MAX_FETCH_BYTES = 8 * 1024 * 1024;
+const ALLOWED_IMAGE_HOSTS = new Set(["res.cloudinary.com"]);
+
+// Lightweight per-IP sliding-window rate limiter (protects AWS quota from abuse)
+const rateBuckets = new Map();
+function checkRateLimit(ip, action) {
+  const limit = action === "index" ? 300 : action === "search" ? 60 : 15;
+  const windowMs = 60_000;
+  const key = `${ip}:${action}`;
+  const now = Date.now();
+  const entry = rateBuckets.get(key) || { count: 0, resetAt: now + windowMs };
+  if (now > entry.resetAt) {
+    entry.count = 0;
+    entry.resetAt = now + windowMs;
+  }
+  entry.count += 1;
+  rateBuckets.set(key, entry);
+  // Prevent unbounded memory growth on long-lived warm lambdas
+  if (rateBuckets.size > 2000) {
+    for (const [k, v] of rateBuckets.entries()) {
+      if (now > v.resetAt) rateBuckets.delete(k);
+    }
+  }
+  return entry.count <= limit;
+}
 
 function hmac(key, data, encoding) {
   return crypto.createHmac("sha256", key).update(data, "utf8").digest(encoding);
@@ -72,7 +97,7 @@ async function callAwsRekognition(targetAction, payloadObj) {
   try {
     json = JSON.parse(text);
   } catch {
-    json = { raw: text };
+    json = {};
   }
 
   if (!res.ok) {
@@ -83,6 +108,10 @@ async function callAwsRekognition(targetAction, payloadObj) {
     throw err;
   }
   return json;
+}
+
+function isValidWeddingId(id) {
+  return typeof id === "string" && /^[a-zA-Z0-9_.-]{2,96}$/.test(id.trim());
 }
 
 function toCollectionId(weddingId) {
@@ -99,20 +128,44 @@ async function ensureCollection(collectionId) {
   }
 }
 
+// Strict SSRF-protected image fetcher (Cloudinary HTTPS only + size cap + timeout)
 async function imageUrlToBase64(imageUrl) {
-  const res = await fetch(imageUrl);
-  if (!res.ok) throw new Error(`Image fetch failed (${res.status})`);
-  const arrBuf = await res.arrayBuffer();
-  return Buffer.from(arrBuf).toString("base64");
+  let parsed;
+  try {
+    parsed = new URL(imageUrl);
+  } catch {
+    throw new Error("INVALID_IMAGE_URL");
+  }
+  if (parsed.protocol !== "https:" || !ALLOWED_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error("DISALLOWED_IMAGE_HOST");
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const res = await fetch(parsed.toString(), { signal: controller.signal, redirect: "error" });
+    if (!res.ok) throw new Error(`Image fetch failed (${res.status})`);
+    const contentLen = Number(res.headers.get("content-length") || 0);
+    if (contentLen > MAX_FETCH_BYTES) throw new Error("IMAGE_TOO_LARGE");
+    const arrBuf = await res.arrayBuffer();
+    if (arrBuf.byteLength > MAX_FETCH_BYTES) throw new Error("IMAGE_TOO_LARGE");
+    return Buffer.from(arrBuf).toString("base64");
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function stripDataUrlPrefix(b64OrDataUrl) {
-  if (!b64OrDataUrl) return "";
+  if (typeof b64OrDataUrl !== "string" || !b64OrDataUrl) return "";
+  if (b64OrDataUrl.length > MAX_BASE64_LEN) {
+    throw new Error("IMAGE_TOO_LARGE");
+  }
   const idx = b64OrDataUrl.indexOf("base64,");
   return idx >= 0 ? b64OrDataUrl.slice(idx + 7) : b64OrDataUrl;
 }
 
 export default async function handler(req, res) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -144,12 +197,26 @@ export default async function handler(req, res) {
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
     const { action, weddingId, photoId, imageUrl, imageBase64, threshold } = body;
+
+    const ip =
+      String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown")
+        .split(",")[0]
+        .trim();
+
+    if (!checkRateLimit(ip, action || "unknown")) {
+      return res.status(429).json({ ok: false, error: "Too many requests. Please try again in a minute." });
+    }
+
+    if (!isValidWeddingId(weddingId)) {
+      return res.status(400).json({ ok: false, error: "Invalid weddingId" });
+    }
+
     const collectionId = toCollectionId(weddingId);
 
-    // 1. INDEX FACES (QualityFilter: "NONE" captures far group shots, side poses, and dim stage lighting!)
+    // 1. INDEX FACES
     if (action === "index") {
-      if (!weddingId || !photoId || (!imageUrl && !imageBase64)) {
-        return res.status(400).json({ ok: false, error: "Missing weddingId, photoId, or image" });
+      if (!photoId || (!imageUrl && !imageBase64)) {
+        return res.status(400).json({ ok: false, error: "Missing photoId or image" });
       }
       await ensureCollection(collectionId);
       const bytes = imageBase64
@@ -170,13 +237,22 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, faceCount });
     }
 
-    // 2. SEARCH SELFIE (Default 82% tuned for Indian wedding lighting & angles; 72% for Show More)
+    // 2. SEARCH SELFIE (accepts base64 OR verified Cloudinary selfie URL for zero re-selfie!)
     if (action === "search") {
-      if (!weddingId || !imageBase64) {
-        return res.status(400).json({ ok: false, error: "Missing weddingId or selfie imageBase64" });
+      if (!imageBase64 && !imageUrl) {
+        return res.status(400).json({ ok: false, error: "Missing selfie image" });
       }
-      const bytes = stripDataUrlPrefix(imageBase64);
-      const minSimilarity = typeof threshold === "number" ? threshold : 82;
+      let bytes = "";
+      if (imageBase64 && /^https?:\/\//i.test(imageBase64.trim())) {
+        bytes = await imageUrlToBase64(imageBase64.trim());
+      } else if (imageBase64) {
+        bytes = stripDataUrlPrefix(imageBase64);
+      } else {
+        bytes = await imageUrlToBase64(imageUrl);
+      }
+
+      const rawTh = typeof threshold === "number" ? threshold : 82;
+      const minSimilarity = Math.max(55, Math.min(99, Math.round(rawTh)));
 
       try {
         const out = await callAwsRekognition("SearchFacesByImage", {
@@ -214,7 +290,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // 3. DELETE COLLECTION (30-Day Storage Cleanup)
+    // 3. DELETE COLLECTION
     if (action === "delete-collection") {
       try {
         await callAwsRekognition("DeleteCollection", { CollectionId: collectionId });
@@ -226,7 +302,13 @@ export default async function handler(req, res) {
 
     return res.status(400).json({ ok: false, error: "Unknown action" });
   } catch (err) {
-    console.error("AWS Rekognition API error:", err);
-    return res.status(500).json({ ok: false, error: err.message || "Rekognition failed" });
+    console.error("AWS Rekognition API error:", err?.message || err);
+    if (err?.message === "DISALLOWED_IMAGE_HOST" || err?.message === "INVALID_IMAGE_URL") {
+      return res.status(400).json({ ok: false, error: "Invalid image source." });
+    }
+    if (err?.message === "IMAGE_TOO_LARGE") {
+      return res.status(413).json({ ok: false, error: "Image too large (max 6MB)." });
+    }
+    return res.status(500).json({ ok: false, error: "Face matching service temporarily unavailable." });
   }
 }

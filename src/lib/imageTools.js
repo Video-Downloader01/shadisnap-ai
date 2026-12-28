@@ -245,45 +245,88 @@ export function buildLightroomFilterString(photos) {
   return photos.map((p) => p.fileName.replace(/\.[^.]+$/, "")).join(", ");
 }
 
-export function downloadWindowsSortBat(weddingTitle, selectedPhotos, editPhotos) {
-  const safeName = weddingTitle.replace(/[^a-zA-Z0-9]/g, "_");
+function sanitizeBatText(str) {
+  return String(str || "").replace(/["&|<>^%!`]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function downloadWindowsSortBat(weddingTitle, selectedPhotos = [], editPhotos = []) {
+  const safeTitle = sanitizeBatText(weddingTitle || "Wedding");
+  const safeName = safeTitle.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 48) || "Wedding";
   const lines = [
     "@echo off",
+    "setlocal EnableDelayedExpansion",
     "chcp 65001 >nul",
-    `echo ================================================`,
-    `echo   ShadiSnap AI - Auto RAW/HD Folder Sorter`,
-    `echo   Wedding: ${weddingTitle}`,
-    `echo ================================================`,
-    'mkdir "01_ALBUM_PRINT_READY" 2>nul',
-    'mkdir "02_NEEDS_EDITING" 2>nul',
+    'cd /d "%~dp0"',
+    "set ALBUM_DIR=%~dp001_ALBUM_PRINT_READY",
+    "set EDIT_DIR=%~dp002_NEEDS_EDITING",
+    'if not exist "%ALBUM_DIR%" mkdir "%ALBUM_DIR%"',
+    'if not exist "%EDIT_DIR%" mkdir "%EDIT_DIR%"',
+    "set /a ALBUM_COPIED=0",
+    "set /a EDIT_COPIED=0",
+    "echo =======================================================",
+    "echo   ShadiSnap AI - Original RAW + HD Photo Auto Sorter",
+    `echo   Wedding: ${safeTitle}`,
+    "echo   Note: Keep this .bat inside your original photos folder",
+    "echo         (Automatically searches subfolders too!)",
+    "echo =======================================================",
     "echo.",
-    `echo Copying ${selectedPhotos.length} Album Print Selected files...`,
+    `echo [1/2] Finding ^& copying ${selectedPhotos.length} Album Selected original files...`,
   ];
 
+  const seenAlbum = new Set();
   for (const p of selectedPhotos) {
-    const base = p.fileName.replace(/\.[^.]+$/, "");
-    lines.push(`copy "${base}.*" "01_ALBUM_PRINT_READY\\" >nul 2>&1`);
+    const base = sanitizeBatText((p.fileName || "").replace(/\.[^.]+$/, ""));
+    if (!base || seenAlbum.has(base.toLowerCase())) continue;
+    seenAlbum.add(base.toLowerCase());
+    lines.push(`call :CopyMatches "${base}" "%ALBUM_DIR%" ALBUM_COPIED`);
   }
 
   lines.push("echo.");
-  lines.push(`echo Copying ${editPhotos.length} Needs Editing files...`);
+  lines.push(`echo [2/2] Finding ^& copying ${editPhotos.length} Edit Requested original files...`);
   lines.push(
-    `(echo ShadiSnap AI - Client Edit Notes for ${weddingTitle} & echo ===============================================) > "02_NEEDS_EDITING\\Client_Edit_Notes.txt"`
+    `(echo ShadiSnap AI - Family Edit Instructions for ${safeTitle} & echo ======================================================= & echo.) > "%EDIT_DIR%\Client_Edit_Notes.txt"`
   );
 
+  const seenEdit = new Set();
   for (const p of editPhotos) {
-    const base = p.fileName.replace(/\.[^.]+$/, "");
-    const tags = (p.editTags || []).join(", ");
-    const note = (p.editNote || "").replace(/["&|<>^]/g, " ");
-    lines.push(`copy "${base}.*" "02_NEEDS_EDITING\\" >nul 2>&1`);
+    const safeFile = sanitizeBatText(p.fileName || "photo");
+    const base = sanitizeBatText((p.fileName || "").replace(/\.[^.]+$/, ""));
+    const tags = sanitizeBatText((p.editTags || []).join(", "));
+    const note = sanitizeBatText(p.editNote || "");
+    if (base && !seenEdit.has(base.toLowerCase())) {
+      seenEdit.add(base.toLowerCase());
+      lines.push(`call :CopyMatches "${base}" "%EDIT_DIR%" EDIT_COPIED`);
+    }
     lines.push(
-      `echo ${p.fileName}  --^>  [${tags}] ${note} >> "02_NEEDS_EDITING\\Client_Edit_Notes.txt"`
+      `echo ${safeFile}  --^>  [${tags || "Custom Edit"}] ${note} >> "%EDIT_DIR%\Client_Edit_Notes.txt"`
     );
   }
 
   lines.push("echo.");
-  lines.push("echo DONE! Check 01_ALBUM_PRINT_READY and 02_NEEDS_EDITING folders.");
+  lines.push("echo =======================================================");
+  lines.push("echo   DONE! Original PC files copied successfully:");
+  lines.push("echo   - 01_ALBUM_PRINT_READY : %ALBUM_COPIED% file(s) copied");
+  lines.push("echo   - 02_NEEDS_EDITING     : %EDIT_COPIED% file(s) copied");
+  lines.push("echo   - Notes saved in       : 02_NEEDS_EDITING\Client_Edit_Notes.txt");
+  lines.push("echo =======================================================");
+  lines.push("echo.");
+  lines.push("echo Tip: Agar 0 files copy hui to is .bat file ko apne ORIGINAL photos folder");
+  lines.push("echo      ke andar rakh kar double-click karein.");
   lines.push("pause");
+  lines.push("goto :eof");
+  lines.push("");
+  lines.push(":CopyMatches");
+  lines.push('set "BASE=%~1"');
+  lines.push('set "DEST=%~2"');
+  lines.push('set "COUNTER=%~3"');
+  lines.push('for /r "%~dp0" %%F in ("%BASE%.*") do (');
+  lines.push('  echo "%%~dpF" | findstr /I /C:"01_ALBUM_PRINT_READY" /C:"02_NEEDS_EDITING" >nul');
+  lines.push("  if errorlevel 1 (");
+  lines.push('    copy /Y "%%~fF" "%DEST%\" >nul 2>&1');
+  lines.push("    if not errorlevel 1 set /a %COUNTER%+=1");
+  lines.push("  )");
+  lines.push(")");
+  lines.push("goto :eof");
 
   const blob = new Blob([lines.join("\r\n")], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
