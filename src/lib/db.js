@@ -454,7 +454,7 @@ export async function getPhotosByWedding(weddingId) {
       .from("photos")
       .select("*")
       .eq("wedding_id", weddingId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: true });
     return (data || []).map(mapPhotoRow);
   }
   const db = await openDB();
@@ -463,7 +463,7 @@ export async function getPhotosByWedding(weddingId) {
     const idx = tx.objectStore("photos").index("weddingId");
     const req = idx.getAll(weddingId);
     req.onsuccess = () =>
-      resolve((req.result || []).sort((a, b) => b.createdAt - a.createdAt));
+      resolve((req.result || []).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)));
     req.onerror = () => resolve([]);
   });
 }
@@ -588,10 +588,16 @@ export async function hardDeletePhoto(photoId) {
 export async function clearWeddingPhotosOnly(weddingId) {
   if (isCloudEnabled) {
     await supabase.from("photos").delete().eq("wedding_id", weddingId);
+    try {
+      await supabase.from("admin_config").delete().eq("id", `wedding_folders_${weddingId}`);
+    } catch {
+      // ignore
+    }
     return true;
   }
   const photos = await getPhotosByWedding(weddingId);
   for (const p of photos) await hardDeletePhoto(p.id);
+  await kvSet(`wedding_folders_${weddingId}`, { folderOrder: [], photoFolders: {} });
   return true;
 }
 
@@ -844,7 +850,7 @@ export async function savePhotosBatch(photoList = []) {
       data_url: photo.dataUrl,
       width: photo.width || 0,
       height: photo.height || 0,
-      face_count: (photo.faceDescriptors || []).length,
+      face_count: typeof photo.faceCount === "number" ? photo.faceCount : (photo.faceDescriptors || []).length,
       album_selected: Boolean(photo.albumSelected),
       deleted: Boolean(photo.deleted),
       private_only: Boolean(photo.privateOnly),
@@ -1030,4 +1036,76 @@ export async function cleanupExpiredLeadSelfies(weddingId = null) {
     console.warn("Selfie 7-day cleanup skipped:", e?.message || e);
   }
   return cleaned;
+}
+
+// ================= ZERO-MIGRATION WEDDING FOLDER & ORDER METADATA =================
+// Stored in admin_config (id: "wedding_folders_<weddingId>", brand_name: JSON) so zero SQL migration is needed
+export async function getWeddingFolderMeta(weddingId) {
+  const empty = { folderOrder: [], photoFolders: {} };
+  if (!weddingId) return empty;
+  const metaId = `wedding_folders_${weddingId}`;
+  try {
+    let raw = null;
+    if (isCloudEnabled) {
+      const { data } = await supabase
+        .from("admin_config")
+        .select("brand_name")
+        .eq("id", metaId)
+        .maybeSingle();
+      raw = data?.brand_name || null;
+    } else {
+      const local = await kvGet(metaId, null);
+      if (local && typeof local === "object") {
+        return {
+          folderOrder: Array.isArray(local.folderOrder) ? local.folderOrder : [],
+          photoFolders: local.photoFolders && typeof local.photoFolders === "object" ? local.photoFolders : {},
+        };
+      }
+    }
+    if (!raw) return empty;
+    const parsed = JSON.parse(raw);
+    return {
+      folderOrder: Array.isArray(parsed?.folderOrder) ? parsed.folderOrder : [],
+      photoFolders: parsed?.photoFolders && typeof parsed.photoFolders === "object" ? parsed.photoFolders : {},
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export async function saveWeddingFolderMeta(weddingId, meta = {}) {
+  if (!weddingId) return { folderOrder: [], photoFolders: {} };
+  const clean = {
+    folderOrder: Array.isArray(meta.folderOrder) ? [...new Set(meta.folderOrder.filter(Boolean))] : [],
+    photoFolders: meta.photoFolders && typeof meta.photoFolders === "object" ? meta.photoFolders : {},
+  };
+  const metaId = `wedding_folders_${weddingId}`;
+  try {
+    if (isCloudEnabled) {
+      await supabase.from("admin_config").upsert({
+        id: metaId,
+        brand_name: JSON.stringify(clean),
+      });
+    } else {
+      await kvSet(metaId, clean);
+    }
+  } catch (e) {
+    console.warn("Wedding folder meta save skipped:", e?.message || e);
+  }
+  return clean;
+}
+
+export async function mergeWeddingFolderMeta(weddingId, newPhotoFolders = {}, newFolderNames = []) {
+  const existing = await getWeddingFolderMeta(weddingId);
+  const mergedOrder = [...existing.folderOrder];
+  for (const name of newFolderNames) {
+    if (name && !mergedOrder.includes(name)) {
+      mergedOrder.push(name);
+    }
+  }
+  const mergedMap = { ...existing.photoFolders, ...newPhotoFolders };
+  return saveWeddingFolderMeta(weddingId, {
+    folderOrder: mergedOrder,
+    photoFolders: mergedMap,
+  });
 }

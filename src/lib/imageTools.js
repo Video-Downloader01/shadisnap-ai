@@ -25,9 +25,172 @@ export function normalizeInstagramHandle(raw = "") {
   return handle ? `@${handle}` : "";
 }
 
-// Memory-Safe Binary Blob Compressor (Uses URL.createObjectURL + immediate revoke + canvas teardown)
-// Prevents Android/iPhone Chrome OOM freezes when uploading 50-900+ photos!
-export function compressToHDBlob(file, maxWidth = 1600, quality = 0.84) {
+// Windows Explorer Natural Numeric Collator (1, 2, 10 / DSC_0001 -> DSC_1000)
+const naturalCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+export function naturalCompare(a = "", b = "") {
+  return naturalCollator.compare(String(a || ""), String(b || ""));
+}
+
+// Extract folder name from webkitRelativePath ("Wedding/Haldi/DSC_001.JPG" -> "Haldi", "Haldi/DSC_001.JPG" -> "Haldi")
+export function extractFolderNameFromFile(file) {
+  const rel = String(file?.webkitRelativePath || "").replace(/\\/g, "/").trim();
+  if (!rel || !rel.includes("/")) return "";
+  const parts = rel.split("/").filter(Boolean);
+  if (parts.length < 2) return "";
+  // Immediate parent folder of the file
+  return parts[parts.length - 2].trim();
+}
+
+// Sort photos strictly by Cameraman's Folder Order (1st -> 2nd -> 3rd) and Windows Natural Sequence inside each folder
+export function sortPhotosByFolderAndSequence(photos = [], folderMeta = {}) {
+  if (!Array.isArray(photos) || photos.length <= 1) return [...(photos || [])];
+  const folderOrder = Array.isArray(folderMeta?.folderOrder) ? folderMeta.folderOrder : [];
+  const photoFolders = folderMeta?.photoFolders && typeof folderMeta.photoFolders === "object" ? folderMeta.photoFolders : {};
+  const rankMap = new Map();
+  folderOrder.forEach((name, idx) => {
+    if (name) rankMap.set(name, idx);
+  });
+  const hasAnyFolders = Object.keys(photoFolders).length > 0;
+
+  return [...photos].sort((a, b) => {
+    if (hasAnyFolders) {
+      const fa = photoFolders[a.id] || "";
+      const fb = photoFolders[b.id] || "";
+      if (fa !== fb) {
+        const ra = fa ? (rankMap.has(fa) ? rankMap.get(fa) : 9999) : 99999;
+        const rb = fb ? (rankMap.has(fb) ? rankMap.get(fb) : 9999) : 99999;
+        if (ra !== rb) return ra - rb;
+        const fc = naturalCompare(fa, fb);
+        if (fc !== 0) return fc;
+      }
+    }
+    const nameCmp = naturalCompare(a.fileName || "", b.fileName || "");
+    if (nameCmp !== 0) return nameCmp;
+    return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0);
+  });
+}
+
+// Fast 64KB Binary JPEG EXIF Orientation Reader (returns 1..8)
+async function readExifOrientation(file) {
+  try {
+    if (!file || typeof file.slice !== "function") return 1;
+    const buf = await file.slice(0, 65536).arrayBuffer();
+    const view = new DataView(buf);
+    if (view.byteLength < 12 || view.getUint16(0, false) !== 0xffd8) return 1;
+    let offset = 2;
+    while (offset + 4 < view.byteLength) {
+      const marker = view.getUint16(offset, false);
+      offset += 2;
+      if (marker === 0xffe1) {
+        if (offset + 8 > view.byteLength) return 1;
+        if (view.getUint32(offset + 2, false) !== 0x45786966) return 1; // "Exif"
+        const tiffStart = offset + 8;
+        const little = view.getUint16(tiffStart, false) === 0x4949;
+        const firstIfd = view.getUint32(tiffStart + 4, little);
+        const dirStart = tiffStart + firstIfd;
+        if (dirStart + 2 > view.byteLength) return 1;
+        const tags = view.getUint16(dirStart, little);
+        for (let i = 0; i < tags; i++) {
+          const entry = dirStart + 2 + i * 12;
+          if (entry + 10 > view.byteLength) break;
+          if (view.getUint16(entry, little) === 0x0112) {
+            const val = view.getUint16(entry + 8, little);
+            return val >= 1 && val <= 8 ? val : 1;
+          }
+        }
+        return 1;
+      } else if ((marker & 0xff00) !== 0xff00) {
+        break;
+      } else {
+        const size = view.getUint16(offset, false);
+        if (size < 2) break;
+        offset += size;
+      }
+    }
+  } catch {
+    // ignore non-EXIF files
+  }
+  return 1;
+}
+
+function drawWithOrientation(ctx, img, w, h, orientation) {
+  switch (orientation) {
+    case 2: ctx.transform(-1, 0, 0, 1, w, 0); break;
+    case 3: ctx.transform(-1, 0, 0, -1, w, h); break;
+    case 4: ctx.transform(1, 0, 0, -1, 0, h); break;
+    case 5: ctx.transform(0, 1, 1, 0, 0, 0); break;
+    case 6: ctx.transform(0, 1, -1, 0, h, 0); break;
+    case 7: ctx.transform(0, -1, -1, 0, h, w); break;
+    case 8: ctx.transform(0, -1, 1, 0, 0, w); break;
+    default: break;
+  }
+  ctx.drawImage(img, 0, 0, w, h);
+}
+
+// Instant 1-Click 90° Clockwise Rotate (Cloudinary a_90/a_180/a_270 URL transform — 0ms, zero re-upload!)
+export async function rotatePhotoUrl90(url) {
+  if (!url) return url;
+  if (/^https?:\/\/res\.cloudinary\.com\//i.test(url) && url.includes("/image/upload/")) {
+    const match = url.match(/\/image\/upload\/a_(90|180|270)\//);
+    const current = match ? Number(match[1]) : 0;
+    const next = (current + 90) % 360;
+    const clean = url.replace(/\/image\/upload\/a_(90|180|270)\//, "/image/upload/");
+    if (next === 0) return clean;
+    return clean.replace("/image/upload/", `/image/upload/a_${next}/`);
+  }
+  // Fallback for local DataURLs
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.height;
+      canvas.height = img.width;
+      const ctx = canvas.getContext("2d");
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      const out = canvas.toDataURL("image/jpeg", 0.9);
+      canvas.width = 0;
+      canvas.height = 0;
+      resolve(out);
+    };
+    img.onerror = () => resolve(url);
+    img.src = url;
+  });
+}
+
+// Memory-Safe Binary Blob Compressor with Automatic DSLR EXIF Upright Baking
+// Prevents sideways portrait photos AND Android/iPhone Chrome OOM freezes on 1,000+ photos!
+export async function compressToHDBlob(file, maxWidth = 1600, quality = 0.84) {
+  // Fast modern path: createImageBitmap respects EXIF orientation natively & bakes pixels upright
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const natW = bitmap.width;
+      const natH = bitmap.height;
+      const scale = Math.max(natW, natH) > maxWidth ? maxWidth / Math.max(natW, natH) : 1;
+      const w = Math.max(1, Math.round(natW * scale));
+      const h = Math.max(1, Math.round(natH * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+      const blob = await new Promise((res, rej) =>
+        canvas.toBlob((b) => (b ? res(b) : rej(new Error("Canvas toBlob failed"))), "image/jpeg", quality)
+      );
+      canvas.width = 0;
+      canvas.height = 0;
+      return { blob, width: w, height: h };
+    } catch {
+      // Fallback below
+    }
+  }
+
+  const orientation = await readExifOrientation(file);
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
@@ -37,22 +200,25 @@ export function compressToHDBlob(file, maxWidth = 1600, quality = 0.84) {
       const scale = Math.max(natW, natH) > maxWidth ? maxWidth / Math.max(natW, natH) : 1;
       const w = Math.max(1, Math.round(natW * scale));
       const h = Math.max(1, Math.round(natH * scale));
+      const swap = orientation >= 5 && orientation <= 8;
       const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
+      canvas.width = swap ? h : w;
+      canvas.height = swap ? w : h;
       const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, w, h);
+      drawWithOrientation(ctx, img, w, h, orientation);
       URL.revokeObjectURL(objectUrl);
 
       canvas.toBlob(
         (blob) => {
+          const outW = canvas.width;
+          const outH = canvas.height;
           canvas.width = 0;
           canvas.height = 0;
           if (!blob) {
             reject(new Error("Canvas toBlob failed"));
             return;
           }
-          resolve({ blob, width: w, height: h });
+          resolve({ blob, width: outW, height: outH });
         },
         "image/jpeg",
         quality
@@ -66,8 +232,32 @@ export function compressToHDBlob(file, maxWidth = 1600, quality = 0.84) {
   });
 }
 
-// Memory-Safe DataURL Compressor (for selfie previews, logos, and quick local previews)
-export function compressToHD(file, maxWidth = 1600, quality = 0.86) {
+// Memory-Safe DataURL Compressor with Automatic EXIF Upright Baking
+export async function compressToHD(file, maxWidth = 1600, quality = 0.86) {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const natW = bitmap.width;
+      const natH = bitmap.height;
+      const scale = Math.max(natW, natH) > maxWidth ? maxWidth / Math.max(natW, natH) : 1;
+      const w = Math.max(1, Math.round(natW * scale));
+      const h = Math.max(1, Math.round(natH * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+      const dataUrl = canvas.toDataURL("image/jpeg", quality);
+      canvas.width = 0;
+      canvas.height = 0;
+      return { dataUrl, width: w, height: h };
+    } catch {
+      // Fallback below
+    }
+  }
+
+  const orientation = await readExifOrientation(file);
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
@@ -77,16 +267,19 @@ export function compressToHD(file, maxWidth = 1600, quality = 0.86) {
       const scale = Math.max(natW, natH) > maxWidth ? maxWidth / Math.max(natW, natH) : 1;
       const w = Math.max(1, Math.round(natW * scale));
       const h = Math.max(1, Math.round(natH * scale));
+      const swap = orientation >= 5 && orientation <= 8;
       const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
+      canvas.width = swap ? h : w;
+      canvas.height = swap ? w : h;
       const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, w, h);
+      drawWithOrientation(ctx, img, w, h, orientation);
       URL.revokeObjectURL(objectUrl);
       const dataUrl = canvas.toDataURL("image/jpeg", quality);
+      const outW = canvas.width;
+      const outH = canvas.height;
       canvas.width = 0;
       canvas.height = 0;
-      resolve({ dataUrl, width: w, height: h });
+      resolve({ dataUrl, width: outW, height: outH });
     };
     img.onerror = (err) => {
       URL.revokeObjectURL(objectUrl);
@@ -249,7 +442,7 @@ function sanitizeBatText(str) {
   return String(str || "").replace(/["&|<>^%!`]/g, " ").replace(/\s+/g, " ").trim();
 }
 
-export function downloadWindowsSortBat(weddingTitle, selectedPhotos = [], editPhotos = []) {
+export function downloadWindowsSortBat(weddingTitle, selectedPhotos = [], editPhotos = [], photoFolders = {}) {
   const safeTitle = sanitizeBatText(weddingTitle || "Wedding");
   const safeName = safeTitle.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 48) || "Wedding";
   const lines = [
@@ -284,12 +477,14 @@ export function downloadWindowsSortBat(weddingTitle, selectedPhotos = [], editPh
   lines.push("echo.");
   lines.push(`echo [2/2] Finding ^& copying ${editPhotos.length} Edit Requested original files...`);
   lines.push(
-    `(echo ShadiSnap AI - Family Edit Instructions for ${safeTitle} & echo ======================================================= & echo.) > "%EDIT_DIR%\Client_Edit_Notes.txt"`
+    `(echo ShadiSnap AI - Family Edit Instructions for ${safeTitle} & echo ======================================================= & echo.) > "%EDIT_DIR%\\Client_Edit_Notes.txt"`
   );
 
   const seenEdit = new Set();
   for (const p of editPhotos) {
     const safeFile = sanitizeBatText(p.fileName || "photo");
+    const safeFolder = sanitizeBatText(photoFolders?.[p.id] || "");
+    const folderPrefix = safeFolder ? `[${safeFolder}] ` : "";
     const base = sanitizeBatText((p.fileName || "").replace(/\.[^.]+$/, ""));
     const tags = sanitizeBatText((p.editTags || []).join(", "));
     const note = sanitizeBatText(p.editNote || "");
@@ -298,7 +493,7 @@ export function downloadWindowsSortBat(weddingTitle, selectedPhotos = [], editPh
       lines.push(`call :CopyMatches "${base}" "%EDIT_DIR%" EDIT_COPIED`);
     }
     lines.push(
-      `echo ${safeFile}  --^>  [${tags || "Custom Edit"}] ${note} >> "%EDIT_DIR%\Client_Edit_Notes.txt"`
+      `echo ${folderPrefix}${safeFile}  --^>  [${tags || "Custom Edit"}] ${note} >> "%EDIT_DIR%\\Client_Edit_Notes.txt"`
     );
   }
 
@@ -307,7 +502,7 @@ export function downloadWindowsSortBat(weddingTitle, selectedPhotos = [], editPh
   lines.push("echo   DONE! Original PC files copied successfully:");
   lines.push("echo   - 01_ALBUM_PRINT_READY : %ALBUM_COPIED% file(s) copied");
   lines.push("echo   - 02_NEEDS_EDITING     : %EDIT_COPIED% file(s) copied");
-  lines.push("echo   - Notes saved in       : 02_NEEDS_EDITING\Client_Edit_Notes.txt");
+  lines.push("echo   - Notes saved in       : 02_NEEDS_EDITING\\Client_Edit_Notes.txt");
   lines.push("echo =======================================================");
   lines.push("echo.");
   lines.push("echo Tip: Agar 0 files copy hui to is .bat file ko apne ORIGINAL photos folder");

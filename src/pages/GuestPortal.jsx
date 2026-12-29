@@ -35,6 +35,7 @@ import {
   getLeadSelfieMeta,
   markLeadDownloaded,
   cleanupExpiredLeadSelfies,
+  getWeddingFolderMeta,
 } from "../lib/db";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import ShadiSnapLogo from "../components/ShadiSnapLogo";
@@ -43,7 +44,7 @@ import GuidedTour from "../components/GuidedTour";
 import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie, STRICT_FACE_THRESHOLD, BALANCED_FACE_THRESHOLD } from "../lib/faceEngine";
 import { getCloudAIStatus, searchSelfieInAwsRekognition } from "../lib/rekognitionClient";
-import { applyStudioWatermark, compressToHD } from "../lib/imageTools";
+import { applyStudioWatermark, compressToHD, naturalCompare, sortPhotosByFolderAndSequence } from "../lib/imageTools";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -134,8 +135,12 @@ export default function GuestPortal() {
   const [selectedTags, setSelectedTags] = useState([]);
   const [customNote, setCustomNote] = useState("");
   const [familyFilter, setFamilyFilter] = useState("all"); // 'all' | 'selected' | 'edit' | 'private'
+  const [folderMeta, setFolderMeta] = useState({ folderOrder: [], photoFolders: {} });
+  const [familyFolderTab, setFamilyFolderTab] = useState("all");
+  const [familyVisibleCount, setFamilyVisibleCount] = useState(60);
   const [savedSelfieUrl, setSavedSelfieUrl] = useState("");
   const [lightboxImgReady, setLightboxImgReady] = useState(false);
+  const loadMoreSentinelRef = useRef(null);
 
   const touchStartRef = useRef({ x: 0, y: 0, active: false });
   const wheelLockRef = useRef(0);
@@ -146,9 +151,10 @@ export default function GuestPortal() {
 
   async function refresh() {
     setPageLoading(true);
-    const [wList, pList] = await Promise.all([
+    const [wList, pList, fMeta] = await Promise.all([
       getWeddings(),
       getPhotosByWedding(weddingId),
+      getWeddingFolderMeta(weddingId),
     ]);
     const found = wList.find((w) => w.id === weddingId) || null;
     const st = await getStudioById(found?.studioId);
@@ -156,7 +162,8 @@ export default function GuestPortal() {
     setAwsActive(Boolean(aiStatus.awsEnabled));
     setStudio(st);
     setWedding(found);
-    setAllPhotos(pList);
+    setFolderMeta(fMeta || { folderOrder: [], photoFolders: {} });
+    setAllPhotos(sortPhotosByFolderAndSequence(pList, fMeta || {}));
 
     // Background 7-day post-download selfie storage cleanup
     cleanupExpiredLeadSelfies(weddingId).catch(() => {});
@@ -580,10 +587,10 @@ export default function GuestPortal() {
     if (!photo) return;
     setConfirmDeletePhoto(null);
 
-    const currentList = allPhotos.filter((p) => !p.deleted);
+    const currentList = filteredFamilyPhotos.length > 0 ? filteredFamilyPhotos : visibleFamilyPhotos;
     const idx = currentList.findIndex((p) => p.id === photo.id);
     const remaining = currentList.filter((p) => p.id !== photo.id);
-    const nextPhoto = remaining.length > 0 ? remaining[Math.min(idx, remaining.length - 1)] : null;
+    const nextPhoto = remaining.length > 0 ? remaining[Math.min(Math.max(idx, 0), remaining.length - 1)] : null;
 
     // 0ms Instant optimistic delete — zero loader!
     setAllPhotos((prev) =>
@@ -663,16 +670,57 @@ export default function GuestPortal() {
     });
   }
 
-  const visibleFamilyPhotos = allPhotos.filter((p) => !p.deleted);
+  const visibleFamilyPhotos = sortPhotosByFolderAndSequence(
+    allPhotos.filter((p) => !p.deleted),
+    folderMeta
+  );
+  const familyFolderCounts = {};
+  for (const p of visibleFamilyPhotos) {
+    const fn = folderMeta?.photoFolders?.[p.id] || "";
+    if (fn) familyFolderCounts[fn] = (familyFolderCounts[fn] || 0) + 1;
+  }
+  const familyFolders = [
+    ...(folderMeta?.folderOrder || []).filter((f) => familyFolderCounts[f] > 0),
+    ...Object.keys(familyFolderCounts)
+      .filter((f) => !(folderMeta?.folderOrder || []).includes(f))
+      .sort(naturalCompare),
+  ];
+  const folderScopedFamilyPhotos =
+    familyFolderTab === "all" || !familyFolderCounts[familyFolderTab]
+      ? visibleFamilyPhotos
+      : visibleFamilyPhotos.filter((p) => (folderMeta?.photoFolders?.[p.id] || "") === familyFolderTab);
+
   const selectedAlbumCount = visibleFamilyPhotos.filter((p) => p.albumSelected).length;
   const editRequestedCount = visibleFamilyPhotos.filter((p) => p.editTags?.length > 0 || p.editNote).length;
   const privateOnlyCount = visibleFamilyPhotos.filter((p) => p.privateOnly).length;
-  const filteredFamilyPhotos = visibleFamilyPhotos.filter((p) => {
+  const filteredFamilyPhotos = folderScopedFamilyPhotos.filter((p) => {
     if (familyFilter === "selected") return p.albumSelected;
     if (familyFilter === "edit") return p.editTags?.length > 0 || Boolean(p.editNote);
     if (familyFilter === "private") return p.privateOnly;
     return true;
   });
+  const paginatedFamilyPhotos = filteredFamilyPhotos.slice(0, familyVisibleCount);
+
+  useEffect(() => {
+    setFamilyVisibleCount(60);
+  }, [familyFilter, familyFolderTab]);
+
+  useEffect(() => {
+    if (mode !== "family-album") return;
+    const node = loadMoreSentinelRef.current;
+    if (!node || filteredFamilyPhotos.length <= familyVisibleCount) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setFamilyVisibleCount((c) => c + 60);
+        }
+      },
+      { rootMargin: "320px" }
+    );
+    obs.observe(node);
+    return () => obs.disconnect();
+  }, [mode, filteredFamilyPhotos.length, familyVisibleCount]);
   const lightboxList = lightboxSource === "guest" ? matchedPhotos : filteredFamilyPhotos;
   const activeIndex = activePhoto
     ? lightboxList.findIndex((p) => p.id === activePhoto.id)
@@ -1200,18 +1248,80 @@ export default function GuestPortal() {
       {/* VIEW 4: DULHA-DULHAN OWNER FULL ALBUM CONTROLS */}
       {mode === "family-album" && (
         <div className="px-4 pt-5 animate-fade-up">
-          <div className="glass-card flex items-center justify-between rounded-2xl border-[#FFD54F]/30 p-3.5">
-            <div>
-              <p className="text-xs font-bold text-[#FFD54F]">OWNER ACCESS UNLOCKED</p>
-              <p className="text-xs text-slate-300">
-                Album Selected: <b className="text-white">{selectedAlbumCount}</b> /{" "}
-                {wedding.albumLimit > 0 ? wedding.albumLimit : "Unlimited"}
-              </p>
+          <div className="glass-card rounded-2xl border-[#FFD54F]/30 p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-[#FFD54F]">OWNER ACCESS UNLOCKED</p>
+                <p className="text-xs text-slate-300">
+                  Album Selected: <b className="text-white">{selectedAlbumCount}</b> /{" "}
+                  {wedding.albumLimit > 0 ? wedding.albumLimit : "Unlimited"}
+                </p>
+              </div>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${
+                wedding.albumLimit > 0 && selectedAlbumCount >= wedding.albumLimit
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "bg-rose-500/20 text-rose-300"
+              }`}>
+                ❤️ {selectedAlbumCount}{wedding.albumLimit > 0 ? ` / ${wedding.albumLimit}` : ""}
+              </span>
             </div>
-            <span className="rounded-full bg-rose-500/20 px-3 py-1 text-xs font-bold text-rose-300">
-              ❤️ {selectedAlbumCount}
-            </span>
+            {wedding.albumLimit > 0 && (
+              <div className="space-y-1">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      selectedAlbumCount > wedding.albumLimit
+                        ? "bg-amber-400"
+                        : selectedAlbumCount === wedding.albumLimit
+                        ? "bg-emerald-400"
+                        : "bg-gradient-to-r from-rose-500 to-[#FFD54F]"
+                    }`}
+                    style={{
+                      width: `${Math.min(100, Math.round((selectedAlbumCount / wedding.albumLimit) * 100))}%`,
+                    }}
+                  />
+                </div>
+                <p className="text-[10px] font-semibold text-slate-400">
+                  {selectedAlbumCount < wedding.albumLimit
+                    ? `${wedding.albumLimit - selectedAlbumCount} aur photos select kar sakte hain`
+                    : selectedAlbumCount === wedding.albumLimit
+                    ? "Target poora ho gaya! Neeche Submit par click karein ✓"
+                    : `Target se ${selectedAlbumCount - wedding.albumLimit} extra selected hain`}
+                </p>
+              </div>
+            )}
           </div>
+
+          {/* Multi-Folder Tabs (Only shown when Cameraman uploaded 2+ folders; exact 1st -> 2nd -> 3rd sequence!) */}
+          {familyFolders.length >= 2 && (
+            <div className="mt-3 flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+              <button
+                type="button"
+                onClick={() => setFamilyFolderTab("all")}
+                className={`shrink-0 rounded-xl border px-3 py-1.5 text-[11px] font-extrabold transition ${
+                  familyFolderTab === "all"
+                    ? "border-[#00E5FF] bg-[#00E5FF] text-[#050816]"
+                    : "border-white/10 bg-slate-900/80 text-slate-300 hover:border-white/25"
+                }`}
+              >
+                All Photos ({visibleFamilyPhotos.length})
+              </button>
+              {familyFolders.map((fname) => (
+                <button
+                  key={fname}
+                  type="button"
+                  onClick={() => setFamilyFolderTab(fname)}
+                  className={`shrink-0 rounded-xl border px-3 py-1.5 text-[11px] font-bold transition ${
+                    familyFolderTab === fname
+                      ? "border-[#00E5FF] bg-[#00E5FF] text-[#050816]"
+                      : "border-white/10 bg-slate-900/80 text-slate-300 hover:border-white/25"
+                  }`}
+                >
+                  📁 {fname} ({familyFolderCounts[fname] || 0})
+                </button>
+              ))}
+            </div>
+          )}
 
           {familySubmittedInfo && (
             <div className="mt-3 flex items-center gap-2.5 rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3 text-xs font-bold text-emerald-200">
@@ -1260,7 +1370,7 @@ export default function GuestPortal() {
             </div>
           ) : (
           <div data-tour="family-grid" className="mt-4 grid grid-cols-2 gap-3">
-            {filteredFamilyPhotos.map((p) => (
+            {paginatedFamilyPhotos.map((p) => (
               <div
                 key={p.id}
                 onClick={() => openPhotoLightbox(p, "family")}
@@ -1310,6 +1420,21 @@ export default function GuestPortal() {
               </div>
             ))}
           </div>
+          )}
+
+          {filteredFamilyPhotos.length > familyVisibleCount && (
+            <div ref={loadMoreSentinelRef} className="mt-5 flex flex-col items-center gap-2 pb-4">
+              <p className="text-[11px] font-semibold text-slate-400">
+                Showing {paginatedFamilyPhotos.length} of {filteredFamilyPhotos.length} photos
+              </p>
+              <button
+                type="button"
+                onClick={() => setFamilyVisibleCount((c) => c + 60)}
+                className="rounded-xl border border-[#FFD54F]/40 bg-[#FFD54F]/15 px-5 py-2 text-xs font-extrabold text-[#FFD54F] hover:bg-[#FFD54F]/25"
+              >
+                Load Next 60 Photos
+              </button>
+            </div>
           )}
 
           {visibleFamilyPhotos.length > 0 && (

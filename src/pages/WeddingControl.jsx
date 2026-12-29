@@ -31,6 +31,10 @@ import {
   ScanFace,
   CheckCircle2,
   Bell,
+  RotateCw,
+  ChevronLeft,
+  ChevronRight,
+  Folder,
 } from "lucide-react";
 import {
   getStudioById,
@@ -48,6 +52,9 @@ import {
   deleteLead,
   getFamilySubmission,
   cleanupExpiredLeadSelfies,
+  getWeddingFolderMeta,
+  saveWeddingFolderMeta,
+  mergeWeddingFolderMeta,
 } from "../lib/db";
 import { loadFaceModels, extractFaceDescriptors } from "../lib/faceEngine";
 import { getCloudAIStatus, indexPhotoInAwsRekognition, deleteWeddingAwsCollection } from "../lib/rekognitionClient";
@@ -61,6 +68,10 @@ import {
   downloadWindowsSortBat,
   generateBrandedQR,
   downloadLuxuryStandeePNG,
+  naturalCompare,
+  extractFolderNameFromFile,
+  sortPhotosByFolderAndSequence,
+  rotatePhotoUrl90,
 } from "../lib/imageTools";
 import ShadiSnapLoader from "../components/ShadiSnapLoader";
 import GuidedTour from "../components/GuidedTour";
@@ -229,6 +240,18 @@ function isMobileDevice() {
   );
 }
 
+function formatEtaText(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "Calculating time...";
+  const s = Math.ceil(seconds);
+  if (s < 60) return `~${s} sec bache hain`;
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  if (mins < 60) return rem > 0 ? `~${mins} min ${rem} sec bache hain` : `~${mins} min bache hain`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return `~${hrs} hr ${remMins} min bache hain`;
+}
+
 export default function WeddingControl() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -254,7 +277,14 @@ export default function WeddingControl() {
   const [familySubmission, setFamilySubmission] = useState(null);
   const [showFamilySubmitPopup, setShowFamilySubmitPopup] = useState(false);
   const [scanningPhotoId, setScanningPhotoId] = useState(null);
+  const [rotatingPhotoId, setRotatingPhotoId] = useState(null);
   const [confirmDialog, setConfirmDialog] = useState(null);
+  const [folderMeta, setFolderMeta] = useState({ folderOrder: [], photoFolders: {} });
+  const [activeFolderTab, setActiveFolderTab] = useState("all");
+  const [visibleGalleryCount, setVisibleGalleryCount] = useState(60);
+  const [failedUploadFiles, setFailedUploadFiles] = useState([]);
+  const [albumLimitInput, setAlbumLimitInput] = useState("");
+  const [savingAlbumLimit, setSavingAlbumLimit] = useState(false);
 
   // Upload mode: "turbo-only" (fastest for 500-900 photos, scan after) | "upload-and-ai" (instant scan during upload)
   const [uploadMode, setUploadMode] = useState("turbo-only");
@@ -264,7 +294,8 @@ export default function WeddingControl() {
     done: 0,
     total: 0,
     failed: 0,
-    speedPerMin: 0,
+    percent: 0,
+    etaText: "",
     status: "",
   });
 
@@ -279,10 +310,11 @@ export default function WeddingControl() {
 
   async function refresh() {
     try {
-      const [wList, pList, lList] = await Promise.all([
+      const [wList, pList, lList, fMeta] = await Promise.all([
         getWeddings(),
         getPhotosByWedding(id),
         getLeads(id),
+        getWeddingFolderMeta(id),
       ]);
       const found = wList.find((w) => w.id === id) || null;
       if (found) {
@@ -298,8 +330,10 @@ export default function WeddingControl() {
       setAwsActive(Boolean(aiStatus.awsEnabled));
       setStudio(st);
       setWedding(found);
+      setAlbumLimitInput(found?.albumLimit > 0 ? String(found.albumLimit) : "");
       setPhotos(pList);
       setLeads(lList);
+      setFolderMeta(fMeta || { folderOrder: [], photoFolders: {} });
       if (found) {
         try {
           cleanupExpiredLeadSelfies(found.id).catch(() => {});
@@ -324,6 +358,37 @@ export default function WeddingControl() {
   useEffect(() => {
     refresh();
   }, [id]);
+
+  // Screen Wake Lock + Accidental Tab-Close Protection while upload is running
+  useEffect(() => {
+    if (!uploadState.running) return;
+    let wakeLock = null;
+    const requestWakeLock = async () => {
+      try {
+        if ("wakeLock" in navigator) {
+          wakeLock = await navigator.wakeLock.request("screen");
+        }
+      } catch {
+        // ignore unsupported browsers
+      }
+    };
+    requestWakeLock();
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") requestWakeLock();
+    };
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = "Photos upload chal rahi hain. Page band karne se upload ruk jayega.";
+      return e.returnValue;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      if (wakeLock) wakeLock.release().catch(() => {});
+    };
+  }, [uploadState.running]);
 
   useEffect(() => {
     const themeObj = STANDEE_THEMES.find((t) => t.id === standeeTheme) || STANDEE_THEMES[0];
@@ -406,7 +471,7 @@ export default function WeddingControl() {
     }
   }
 
-  // TURBO CONCURRENT UPLOADER (Mobile-Safe + 900-Photo PC Turbo + Auto-Retry + Resume-Safe!)
+  // TURBO CONCURRENT UPLOADER v8.2 (Folder-Aware + Exact PC Sequence Lock + Auto-Retry + Chrome ETA!)
   async function processFilesList(files) {
     const imageFiles = files.filter(
       (f) => f.type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(f.name)
@@ -415,19 +480,39 @@ export default function WeddingControl() {
 
     const mobile = isMobileDevice();
     const runAI = uploadMode === "upload-and-ai";
-    // Turbo mode runs 4 parallel workers on PC / 2 on Mobile; AI mode runs 3 upload workers on PC / 2 on Mobile
     const concurrency = mobile ? (runAI ? 2 : 4) : runAI ? 4 : 8;
     const maxWidth = runAI ? (mobile ? 1080 : 1280) : 1080;
     const quality = runAI ? 0.80 : 0.75;
 
-    const existingNames = new Set(photos.map((p) => (p.fileName || "").toLowerCase()));
+    // 1. Pre-sort selected files strictly by Folder Name + Windows Natural Numeric Filename BEFORE uploading!
+    const sortedFiles = [...imageFiles].sort((a, b) => {
+      const fa = extractFolderNameFromFile(a);
+      const fb = extractFolderNameFromFile(b);
+      if (fa !== fb) return naturalCompare(fa, fb);
+      return naturalCompare(a.name, b.name);
+    });
+
+    // 2. Smart Duplicate Skip (checks folder + filename so Haldi/IMG_001.JPG & Barat/IMG_001.JPG don't collide!)
+    const existingKeys = new Set(
+      photos.map((p) => {
+        const f = (folderMeta?.photoFolders?.[p.id] || "").toLowerCase();
+        return `${f}::${(p.fileName || "").toLowerCase()}`;
+      })
+    );
+    const existingFlatNames = new Set(photos.map((p) => (p.fileName || "").toLowerCase()));
+
     const queue = [];
     let skipped = 0;
-    for (const f of imageFiles) {
-      if (existingNames.has(f.name.toLowerCase())) {
+    const detectedFoldersSet = new Set();
+    for (const f of sortedFiles) {
+      const folderName = extractFolderNameFromFile(f);
+      if (folderName) detectedFoldersSet.add(folderName);
+      const key = `${folderName.toLowerCase()}::${f.name.toLowerCase()}`;
+      const isDup = folderName ? existingKeys.has(key) : existingFlatNames.has(f.name.toLowerCase());
+      if (isDup) {
         skipped++;
       } else {
-        queue.push(f);
+        queue.push({ file: f, folderName });
       }
     }
 
@@ -437,15 +522,26 @@ export default function WeddingControl() {
     }
 
     cancelUploadRef.current = false;
+    setFailedUploadFiles([]);
     const startTime = Date.now();
+    // Fixed base timestamp locked BEFORE parallel workers run so sequence 1..N is 100% preserved!
+    const uploadBaseTime = startTime;
     let completed = 0;
     let failed = 0;
     let cursor = 0;
     const pendingBatch = [];
+    const uploadedFolderMap = {};
+    const failedFilesList = [];
+    const detectedFolders = Array.from(detectedFoldersSet).sort(naturalCompare);
+
     const flushBatch = async () => {
       if (!pendingBatch.length) return;
       const chunk = pendingBatch.splice(0, pendingBatch.length);
-      try { await savePhotosBatch(chunk); } catch (e) { console.error('Batch save err', e); }
+      try {
+        await savePhotosBatch(chunk);
+      } catch (e) {
+        console.error("Batch save err", e);
+      }
     };
 
     setUploadState({
@@ -453,17 +549,17 @@ export default function WeddingControl() {
       done: 0,
       total: queue.length,
       failed: 0,
-      speedPerMin: 0,
+      percent: 0,
+      etaText: "Calculating time...",
       status: runAI
         ? "Loading Pro Group-Face AI Engine..."
-        : `Turbo Uploading ${queue.length} photos (${concurrency}x speed)...`,
+        : `Uploading ${queue.length} photos in exact folder sequence...`,
     });
 
     if (runAI && !awsActive) {
       await loadFaceModels((msg) => setUploadState((prev) => ({ ...prev, status: msg })));
     }
 
-    // Serialize WebGL AI calls via a lightweight promise lock so GPU memory NEVER crashes on mobile!
     let aiLock = Promise.resolve();
     const runAISafe = (blob) => {
       const next = aiLock.then(() => extractFaceDescriptors(blob, { fastMode: mobile }));
@@ -471,15 +567,13 @@ export default function WeddingControl() {
       return next;
     };
 
-    async function worker() {
-      while (cursor < queue.length && !cancelUploadRef.current) {
-        const idx = cursor++;
-        const file = queue[idx];
+    async function uploadSingleWithRetry(file, idx, folderName) {
+      let lastErr = null;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        if (cancelUploadRef.current) throw new Error("Cancelled");
         try {
-          // 1. Memory-safe binary JPEG compression (NO huge base64 strings!)
           const { blob, width, height } = await compressToHDBlob(file, maxWidth, quality);
-
-          const photoId = `ph_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
+          const photoId = `ph_${uploadBaseTime}_${idx}_${Math.random().toString(36).slice(2, 6)}`;
           let finalUrl = "";
           let faceDescriptors = [];
           let awsFaceCount = 0;
@@ -499,7 +593,10 @@ export default function WeddingControl() {
             ]);
           }
 
-          // 3. Queue into fast 15-photo Supabase batch insert!
+          if (folderName) {
+            uploadedFolderMap[photoId] = folderName;
+          }
+
           pendingBatch.push({
             id: photoId,
             weddingId: id,
@@ -514,27 +611,50 @@ export default function WeddingControl() {
             deleted: false,
             editTags: [],
             editNote: "",
-            createdAt: Date.now() + idx,
+            createdAt: uploadBaseTime + idx,
           });
           if (pendingBatch.length >= 15) {
             await flushBatch();
           }
+          return true;
         } catch (err) {
-          failed++;
-          console.error("Upload failed for", file.name, err);
+          lastErr = err;
+          if (attempt < 3 && !cancelUploadRef.current) {
+            await new Promise((r) => setTimeout(r, attempt * 1300));
+          }
+        }
+      }
+      throw lastErr || new Error("Upload failed");
+    }
+
+    async function worker() {
+      while (cursor < queue.length && !cancelUploadRef.current) {
+        const idx = cursor++;
+        const { file, folderName } = queue[idx];
+        try {
+          await uploadSingleWithRetry(file, idx, folderName);
+        } catch (err) {
+          if (!cancelUploadRef.current) {
+            failed++;
+            failedFilesList.push(file);
+            console.error("Upload failed after retries for", file.name, err);
+          }
         } finally {
           completed++;
-          const elapsedMin = Math.max((Date.now() - startTime) / 60000, 0.02);
-          const speedPerMin = Math.round(completed / elapsedMin);
+          const elapsedSec = (Date.now() - startTime) / 1000;
+          const remainingCount = Math.max(0, queue.length - completed);
+          const avgSecPerPhoto = completed >= 2 ? elapsedSec / completed : 0;
+          const etaSec = avgSecPerPhoto > 0 ? avgSecPerPhoto * remainingCount : 0;
+          const percent = Math.min(100, Math.round((completed / queue.length) * 100));
           setUploadState({
             running: true,
             done: completed,
             total: queue.length,
             failed,
-            speedPerMin,
-            status: `${runAI ? "AI Scan + Upload" : "Turbo Upload"} (${completed}/${queue.length}) • ${speedPerMin}/min • ${file.name}`,
+            percent,
+            etaText: remainingCount === 0 ? "Finalizing..." : formatEtaText(etaSec),
+            status: `${folderName ? `[${folderName}] ` : ""}${file.name}`,
           });
-          // Small yield on mobile so browser UI stays smooth & GC frees blob memory
           if (mobile) {
             await new Promise((r) => setTimeout(r, 40));
           }
@@ -545,6 +665,13 @@ export default function WeddingControl() {
     await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()));
     await flushBatch();
 
+    if (Object.keys(uploadedFolderMap).length > 0) {
+      const updatedMeta = await mergeWeddingFolderMeta(id, uploadedFolderMap, detectedFolders);
+      setFolderMeta(updatedMeta);
+    }
+
+    setFailedUploadFiles(failedFilesList);
+
     const wasCancelled = cancelUploadRef.current;
     if (runAI && completed > 0) {
       setUploadState((prev) => ({ ...prev, status: "Auto-Matching saved guest selfies..." }));
@@ -553,20 +680,72 @@ export default function WeddingControl() {
 
     const parts = [];
     if (wasCancelled) parts.push(`Paused at ${completed}/${queue.length} (re-select folder to resume)`);
-    else parts.push(`${completed - failed} Photos Uploaded!`);
+    else parts.push(`${completed - failed} Photos Uploaded in exact sequence!`);
     if (skipped > 0) parts.push(`${skipped} duplicates skipped`);
-    if (failed > 0) parts.push(`${failed} failed (re-select folder to retry)`);
-    if (!runAI && !wasCancelled) parts.push("Click 'Run AI Face Scan' below to index faces");
+    if (failed > 0) parts.push(`${failed} failed — click 'Retry Failed Photos' below`);
 
     setUploadState({
       running: false,
       done: completed,
       total: queue.length,
       failed,
-      speedPerMin: 0,
+      percent: 100,
+      etaText: "",
       status: parts.join(" • "),
     });
     refresh();
+  }
+
+  // 1-CLICK MANUAL 90° ROTATE (Fixes sideways photos where camera Auto-Rotate was OFF)
+  async function handleRotatePhoto(photo) {
+    if (!photo || rotatingPhotoId) return;
+    setRotatingPhotoId(photo.id);
+    try {
+      const nextUrl = await rotatePhotoUrl90(photo.dataUrl);
+      if (nextUrl && nextUrl !== photo.dataUrl) {
+        setPhotos((prev) =>
+          prev.map((p) => (p.id === photo.id ? { ...p, dataUrl: nextUrl } : p))
+        );
+        await updatePhoto(photo.id, { dataUrl: nextUrl });
+        flashCopy(`Rotated ${photo.fileName} 90° ✓`);
+      }
+    } catch (err) {
+      console.error("Rotate failed:", err);
+      flashCopy("Rotate failed — dubara try karein");
+    } finally {
+      setRotatingPhotoId(null);
+    }
+  }
+
+  // REORDER FOLDERS (1st -> 2nd -> 3rd) — Syncs live to Photographer Gallery & Family Album!
+  async function handleMoveFolder(folderName, delta) {
+    const currentList = [...availableFolders];
+    const idx = currentList.indexOf(folderName);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= currentList.length) return;
+    [currentList[idx], currentList[target]] = [currentList[target], currentList[idx]];
+    const nextMeta = {
+      folderOrder: currentList,
+      photoFolders: folderMeta.photoFolders || {},
+    };
+    setFolderMeta(nextMeta);
+    await saveWeddingFolderMeta(id, nextMeta);
+    flashCopy(`Folder order updated: ${currentList.map((f, i) => `${i + 1}. ${f}`).join(" → ")}`);
+  }
+
+  // SAVE OPTIONAL ALBUM TARGET LIMIT (e.g. 200 photos)
+  async function handleSaveAlbumLimit(e) {
+    if (e) e.preventDefault();
+    if (!wedding) return;
+    const num = Math.max(0, parseInt(albumLimitInput, 10) || 0);
+    setSavingAlbumLimit(true);
+    try {
+      const updated = await updateWedding(wedding.id, { albumLimit: num });
+      if (updated) setWedding(updated);
+      flashCopy(num > 0 ? `Album Target set: ${num} Photos ✓` : "Album Target set to Unlimited ✓");
+    } finally {
+      setSavingAlbumLimit(false);
+    }
   }
 
   // SINGLE PHOTO MANUAL AI FACE SCAN
@@ -644,8 +823,9 @@ export default function WeddingControl() {
       done: 0,
       total: targets.length,
       failed: 0,
-      speedPerMin: 0,
-      status: "Loading 2x2 Tiled Group-Photo AI Engine...",
+      percent: 0,
+      etaText: "Calculating time...",
+      status: "Starting Pro Group-Photo AI Scan...",
     });
 
     if (awsActive) {
@@ -663,15 +843,18 @@ export default function WeddingControl() {
             console.error("AWS index failed for", p.fileName, err);
           } finally {
             done++;
-            const elapsedMin = Math.max((Date.now() - startTime) / 60000, 0.02);
-            const speedPerMin = Math.round(done / elapsedMin);
+            const elapsedSec = (Date.now() - startTime) / 1000;
+            const rem = Math.max(0, targets.length - done);
+            const etaSec = done >= 2 ? (elapsedSec / done) * rem : 0;
+            const percent = Math.min(100, Math.round((done / targets.length) * 100));
             setUploadState({
               running: true,
               done,
               total: targets.length,
               failed: 0,
-              speedPerMin,
-              status: `AWS 99.8% Cloud Scan (${done}/${targets.length}) • ${totalFacesFound} faces • ${speedPerMin}/min`,
+              percent,
+              etaText: rem === 0 ? "Finalizing..." : formatEtaText(etaSec),
+              status: `AWS Cloud Scan • ${totalFacesFound} faces found • ${p.fileName}`,
             });
           }
         }
@@ -689,15 +872,18 @@ export default function WeddingControl() {
           console.error("AI re-scan failed for", p.fileName, err);
         } finally {
           done++;
-          const elapsedMin = Math.max((Date.now() - startTime) / 60000, 0.02);
-          const speedPerMin = Math.round(done / elapsedMin);
+          const elapsedSec = (Date.now() - startTime) / 1000;
+          const rem = Math.max(0, targets.length - done);
+          const etaSec = done >= 2 ? (elapsedSec / done) * rem : 0;
+          const percent = Math.min(100, Math.round((done / targets.length) * 100));
           setUploadState({
             running: true,
             done,
             total: targets.length,
             failed: 0,
-            speedPerMin,
-            status: `Group AI Scan (${done}/${targets.length}) • ${totalFacesFound} faces found • ${p.fileName}`,
+            percent,
+            etaText: rem === 0 ? "Finalizing..." : formatEtaText(etaSec),
+            status: `Group AI Scan • ${totalFacesFound} faces found • ${p.fileName}`,
           });
           await new Promise((r) => setTimeout(r, 25));
         }
@@ -712,7 +898,8 @@ export default function WeddingControl() {
       done,
       total: targets.length,
       failed: 0,
-      speedPerMin: 0,
+      percent: 100,
+      etaText: "", 
       status: cancelUploadRef.current
         ? `AI Scan Paused (${done}/${targets.length}) • ${totalFacesFound} faces indexed`
         : `AI Scan Complete! ${totalFacesFound} faces indexed across ${done} photos • Guests Matched!`,
@@ -849,11 +1036,32 @@ export default function WeddingControl() {
     );
   }
 
-  const activePhotos = photos.filter((p) => !p.deleted);
+  const activePhotos = sortPhotosByFolderAndSequence(
+    photos.filter((p) => !p.deleted),
+    folderMeta
+  );
+  const folderCounts = {};
+  for (const p of activePhotos) {
+    const fn = folderMeta?.photoFolders?.[p.id] || "";
+    if (fn) folderCounts[fn] = (folderCounts[fn] || 0) + 1;
+  }
+  const detectedActiveFolders = Object.keys(folderCounts);
+  const availableFolders = [
+    ...(folderMeta?.folderOrder || []).filter((f) => folderCounts[f] > 0),
+    ...detectedActiveFolders
+      .filter((f) => !(folderMeta?.folderOrder || []).includes(f))
+      .sort(naturalCompare),
+  ];
+  const filteredGalleryPhotos =
+    activeFolderTab === "all" || !folderCounts[activeFolderTab]
+      ? activePhotos
+      : activePhotos.filter((p) => (folderMeta?.photoFolders?.[p.id] || "") === activeFolderTab);
+  const visibleGalleryPhotos = filteredGalleryPhotos.slice(0, visibleGalleryCount);
+
   const unscannedCount = activePhotos.filter((p) => (p.faceCount || 0) === 0).length;
-  const selectedPhotos = photos.filter((p) => !p.deleted && p.albumSelected);
-  const editPhotos = photos.filter(
-    (p) => !p.deleted && ((p.editTags && p.editTags.length > 0) || p.editNote)
+  const selectedPhotos = activePhotos.filter((p) => p.albumSelected);
+  const editPhotos = activePhotos.filter(
+    (p) => (p.editTags && p.editTags.length > 0) || p.editNote
   );
   const deletedPhotos = photos.filter((p) => p.deleted || p.privateOnly);
   const activeTheme = STANDEE_THEMES.find((t) => t.id === standeeTheme) || STANDEE_THEMES[0];
@@ -1282,23 +1490,25 @@ export default function WeddingControl() {
                   <ShadiSnapLoader label="ShadiSnap Turbo AI" sublabel={uploadState.status} />
                   {uploadState.total > 0 && (
                     <div className="mx-auto max-w-xl space-y-2">
-                      <div className="flex items-center justify-between text-xs font-bold text-slate-300">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-200">
                         <span>
-                          {uploadState.done} / {uploadState.total} Photos (
-                          {Math.round((uploadState.done / uploadState.total) * 100)}%)
+                          {uploadState.percent || Math.round((uploadState.done / uploadState.total) * 100)}% Uploaded • {uploadState.done} / {uploadState.total} Photos
                         </span>
-                        <span className="text-[#00E5FF]">
-                          {uploadState.speedPerMin > 0 ? `${uploadState.speedPerMin} photos/min` : "Working..."}
+                        <span className="text-[#FFD54F]">
+                          {uploadState.etaText || "Calculating time..."}
                         </span>
                       </div>
-                      <div className="h-3 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div className="h-3.5 w-full overflow-hidden rounded-full bg-slate-800">
                         <div
                           className="h-full bg-gradient-to-r from-[#00E5FF] to-[#FFD54F] transition-all duration-300"
                           style={{
-                            width: `${Math.round((uploadState.done / uploadState.total) * 100)}%`,
+                            width: `${uploadState.percent || Math.round((uploadState.done / uploadState.total) * 100)}%`,
                           }}
                         />
                       </div>
+                      <p className="text-[11px] text-slate-400">
+                        Screen sleep lock active hai — upload poora hone tak tab band na karein.
+                      </p>
                       <button
                         onClick={() => {
                           cancelUploadRef.current = true;
@@ -1432,12 +1642,99 @@ export default function WeddingControl() {
               {driveStatus && <p className="mt-2 text-xs text-amber-300">{driveStatus}</p>}
 
               {uploadState.status && !uploadState.running && (
-                <p className="mt-4 text-xs font-bold text-emerald-400">{uploadState.status}</p>
+                <div className="mt-4 flex flex-col items-center gap-2.5">
+                  <p className="text-xs font-bold text-emerald-400">{uploadState.status}</p>
+                  {failedUploadFiles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => processFilesList(failedUploadFiles)}
+                      className="inline-flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-2 text-xs font-extrabold text-[#FFD54F] hover:bg-amber-500/25"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Retry {failedUploadFiles.length} Failed Photo(s)
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
+            {/* Multi-Folder Tabs + 1st -> 2nd -> 3rd Order Control (Only when 2+ folders exist) */}
+            {availableFolders.length >= 2 && (
+              <div className="glass-card rounded-2xl border border-white/10 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Folder className="h-4 w-4 text-[#FFD54F]" />
+                    <span className="text-xs font-extrabold text-white">
+                      Folders ({availableFolders.length}) • Family ko bhi yahi sequence dikhega
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    ◀ / ▶ dabakar 1st, 2nd, 3rd order set karein
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveFolderTab("all");
+                      setVisibleGalleryCount(60);
+                    }}
+                    className={`rounded-xl border px-3.5 py-1.5 text-xs font-bold transition ${
+                      activeFolderTab === "all"
+                        ? "border-[#FFD54F] bg-[#FFD54F] text-[#070B14]"
+                        : "border-slate-700 bg-slate-900 text-slate-200 hover:border-slate-500"
+                    }`}
+                  >
+                    All Photos ({activePhotos.length})
+                  </button>
+                  {availableFolders.map((fname, idx) => (
+                    <div
+                      key={fname}
+                      className={`inline-flex items-center overflow-hidden rounded-xl border transition ${
+                        activeFolderTab === fname
+                          ? "border-[#00E5FF] bg-[#00E5FF]/15 text-[#00E5FF]"
+                          : "border-slate-700 bg-slate-900 text-slate-200"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleMoveFolder(fname, -1)}
+                        title="Move Earlier"
+                        className="px-1.5 py-1.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveFolderTab(fname);
+                          setVisibleGalleryCount(60);
+                        }}
+                        className="px-2 py-1.5 text-xs font-bold"
+                      >
+                        <span className="mr-1 text-[10px] opacity-70">{idx + 1}.</span>
+                        {fname} ({folderCounts[fname] || 0})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === availableFolders.length - 1}
+                        onClick={() => handleMoveFolder(fname, 1)}
+                        title="Move Later"
+                        className="px-1.5 py-1.5 text-slate-400 hover:bg-white/10 hover:text-white disabled:opacity-25"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-              {activePhotos.map((p) => (
+              {visibleGalleryPhotos.map((p) => {
+                const pFolder = folderMeta?.photoFolders?.[p.id] || "";
+                return (
                 <div key={p.id} className="glass-card group relative overflow-hidden rounded-2xl">
                   <img
                     src={p.dataUrl}
@@ -1449,28 +1746,60 @@ export default function WeddingControl() {
                     <span className="rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-[#00E5FF] backdrop-blur-md">
                       {p.faceCount || 0} Faces
                     </span>
+                    {pFolder && availableFolders.length >= 2 && (
+                      <span className="rounded-full bg-slate-900/85 px-2 py-0.5 text-[10px] font-bold text-[#FFD54F] backdrop-blur-md">
+                        {pFolder}
+                      </span>
+                    )}
                     {p.albumSelected && (
                       <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold text-white">
                         Album ❤️
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-1.5 p-2.5">
-                    <p className="truncate text-xs font-semibold text-slate-200">{p.fileName}</p>
-                    <button
-                      type="button"
-                      disabled={scanningPhotoId === p.id || uploadState.running}
-                      onClick={() => handleScanSinglePhoto(p)}
-                      title="Manual AI Face Scan (Single Photo)"
-                      className="shrink-0 flex items-center gap-1 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-2 py-1 text-[10px] font-bold text-[#7DD3FC] transition hover:bg-[#38BDF8] hover:text-[#050816] disabled:opacity-50"
-                    >
-                      <ScanFace className={`h-3 w-3 ${scanningPhotoId === p.id ? "animate-spin" : ""}`} />
-                      {scanningPhotoId === p.id ? "..." : "Scan"}
-                    </button>
+                  <div className="flex items-center justify-between gap-1 p-2">
+                    <p className="truncate text-[11px] font-semibold text-slate-200">{p.fileName}</p>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={rotatingPhotoId === p.id || uploadState.running}
+                        onClick={() => handleRotatePhoto(p)}
+                        title="Rotate 90° Sidha Karein"
+                        className="flex items-center justify-center rounded-lg border border-amber-400/40 bg-amber-400/15 p-1 text-[#FFD54F] transition hover:bg-[#FFD54F] hover:text-[#050816] disabled:opacity-50"
+                      >
+                        <RotateCw className={`h-3 w-3 ${rotatingPhotoId === p.id ? "animate-spin" : ""}`} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={scanningPhotoId === p.id || uploadState.running}
+                        onClick={() => handleScanSinglePhoto(p)}
+                        title="Manual AI Face Scan (Single Photo)"
+                        className="flex items-center gap-1 rounded-lg border border-[#38BDF8]/40 bg-[#38BDF8]/15 px-2 py-1 text-[10px] font-bold text-[#7DD3FC] transition hover:bg-[#38BDF8] hover:text-[#050816] disabled:opacity-50"
+                      >
+                        <ScanFace className={`h-3 w-3 ${scanningPhotoId === p.id ? "animate-spin" : ""}`} />
+                        {scanningPhotoId === p.id ? "..." : "Scan"}
+                      </button>
+                    </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
+
+            {filteredGalleryPhotos.length > visibleGalleryCount && (
+              <div className="flex flex-col items-center gap-2 pt-2">
+                <p className="text-xs text-slate-400">
+                  Showing {visibleGalleryPhotos.length} of {filteredGalleryPhotos.length} photos
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setVisibleGalleryCount((c) => c + 60)}
+                  className="rounded-xl border border-[#00E5FF]/40 bg-[#00E5FF]/15 px-6 py-2.5 text-xs font-extrabold text-[#00E5FF] hover:bg-[#00E5FF]/25"
+                >
+                  Load Next 60 Photos
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -1478,11 +1807,32 @@ export default function WeddingControl() {
         {tab === "album" && (
           <div className="space-y-6">
             <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-3xl p-6">
-              <div>
+              <div className="space-y-2">
                 <h2 className="text-lg font-bold text-white">
                   Album Selection ({selectedPhotos.length} /{" "}
                   {wedding.albumLimit > 0 ? wedding.albumLimit : "Unlimited"})
                 </h2>
+                <form onSubmit={handleSaveAlbumLimit} className="flex flex-wrap items-center gap-2">
+                  <label className="text-[11px] font-semibold text-slate-400">
+                    Family Album Target:
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="5000"
+                    value={albumLimitInput}
+                    onChange={(e) => setAlbumLimitInput(e.target.value)}
+                    placeholder="Unlimited (e.g. 200)"
+                    className="w-36 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-white outline-none focus:border-[#FFD54F]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={savingAlbumLimit}
+                    className="rounded-lg bg-slate-800 px-3 py-1 text-[11px] font-bold text-[#FFD54F] hover:bg-slate-700 disabled:opacity-50"
+                  >
+                    {savingAlbumLimit ? "..." : "Set Limit"}
+                  </button>
+                </form>
               </div>
               <div className="flex flex-wrap gap-3">
                 <button
@@ -1499,7 +1849,7 @@ export default function WeddingControl() {
                 <button
                   disabled={!selectedPhotos.length && !editPhotos.length}
                   onClick={() => {
-                    downloadWindowsSortBat(wedding.title, selectedPhotos, editPhotos);
+                    downloadWindowsSortBat(wedding.title, selectedPhotos, editPhotos, folderMeta?.photoFolders || {});
                     flashCopy("Windows .BAT Sorter Downloaded!");
                   }}
                   className="glow-gold flex items-center gap-2 rounded-xl bg-[#FFD54F] px-4 py-2.5 text-xs font-extrabold text-[#070B14] hover:bg-amber-300 disabled:opacity-40"
