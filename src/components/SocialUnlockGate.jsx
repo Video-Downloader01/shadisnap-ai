@@ -91,7 +91,7 @@ export default function SocialUnlockGate({ studio, weddingId, photoCount = 0, on
       if (total >= MIN_AWAY_SECONDS) {
         completeUnlock(total);
       } else {
-        setErrorMsg("Pehle Instagram par Follow karein, phir wapas aate hi photos open ho jayengi.");
+        setErrorMsg("Please follow on Instagram first — your HD photos unlock automatically when you return.");
       }
     };
 
@@ -125,7 +125,7 @@ export default function SocialUnlockGate({ studio, weddingId, photoCount = 0, on
 
   const handleManualFallback = () => {
     if (!visitStartedAt) {
-      setErrorMsg("Pehle Instagram open karke studio ko Follow karein.");
+      setErrorMsg("Open Instagram and follow the studio to unlock your photos.");
       return;
     }
     const liveElapsed = Math.max(
@@ -133,7 +133,7 @@ export default function SocialUnlockGate({ studio, weddingId, photoCount = 0, on
       Math.floor((Date.now() - visitStartedAt) / 1000)
     );
     if (liveElapsed < MIN_AWAY_SECONDS) {
-      setErrorMsg(`Pehle Instagram par Follow complete karein (${MIN_AWAY_SECONDS - liveElapsed}s).`);
+      setErrorMsg(`Please complete following on Instagram (${MIN_AWAY_SECONDS - liveElapsed}s).`);
       return;
     }
     completeUnlock(liveElapsed);
@@ -162,7 +162,7 @@ export default function SocialUnlockGate({ studio, weddingId, photoCount = 0, on
               : "Unlock Your HD Photos"}
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-300">
-            <strong className="text-[#FBBF24]">{studio?.name}</strong> ko Instagram par Follow karein —
+            <strong className="text-[#FBBF24]">{studio?.name}</strong> on Instagram to unlock —
             wapas aate hi aapki saari photos open ho jayengi.
           </p>
 

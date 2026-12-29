@@ -243,13 +243,13 @@ function isMobileDevice() {
 function formatEtaText(seconds) {
   if (!Number.isFinite(seconds) || seconds <= 0) return "Calculating time...";
   const s = Math.ceil(seconds);
-  if (s < 60) return `~${s} sec bache hain`;
+  if (s < 60) return `~${s}s left`;
   const mins = Math.floor(s / 60);
   const rem = s % 60;
-  if (mins < 60) return rem > 0 ? `~${mins} min ${rem} sec bache hain` : `~${mins} min bache hain`;
+  if (mins < 60) return rem > 0 ? `~${mins}m ${rem}s left` : `~${mins}m left`;
   const hrs = Math.floor(mins / 60);
   const remMins = mins % 60;
-  return `~${hrs} hr ${remMins} min bache hain`;
+  return `~${hrs}h ${remMins}m left`;
 }
 
 export default function WeddingControl() {
@@ -378,7 +378,7 @@ export default function WeddingControl() {
     };
     const onBeforeUnload = (e) => {
       e.preventDefault();
-      e.returnValue = "Photos upload chal rahi hain. Page band karne se upload ruk jayega.";
+      e.returnValue = "Upload in progress. Leaving this page will pause the upload.";
       return e.returnValue;
     };
     document.addEventListener("visibilitychange", onVisibility);
@@ -711,7 +711,7 @@ export default function WeddingControl() {
       }
     } catch (err) {
       console.error("Rotate failed:", err);
-      flashCopy("Rotate failed — dubara try karein");
+      flashCopy("Rotation failed — please try again");
     } finally {
       setRotatingPhotoId(null);
     }
@@ -772,7 +772,7 @@ export default function WeddingControl() {
       flashCopy(`${photo.fileName}: ${faceCount} face(s) scanned ✓`);
     } catch (err) {
       console.error("Single photo scan failed:", err);
-      flashCopy("Scan failed — dubara try karein");
+      flashCopy("Scan failed — please try again");
     } finally {
       setScanningPhotoId(null);
     }
@@ -782,7 +782,7 @@ export default function WeddingControl() {
     if (!lead) return;
     setConfirmDialog({
       title: "Delete Guest Contact?",
-      message: `"${lead.name || "Guest"}" (${lead.whatsapp || "No number"}) ko leads list se permanently remove karein?`,
+      message: `Permanently remove "${lead.name || "Guest"}" (${lead.whatsapp || "No number"}) from guest leads?`,
       confirmLabel: "Yes, Delete",
       variant: "danger",
       onConfirm: async () => {
@@ -854,7 +854,7 @@ export default function WeddingControl() {
               failed: 0,
               percent,
               etaText: rem === 0 ? "Finalizing..." : formatEtaText(etaSec),
-              status: `AWS Cloud Scan • ${totalFacesFound} faces found • ${p.fileName}`,
+              status: `Cloud AI Face Scan • ${totalFacesFound} faces found • ${p.fileName}`,
             });
           }
         }
@@ -1507,7 +1507,7 @@ export default function WeddingControl() {
                         />
                       </div>
                       <p className="text-[11px] text-slate-400">
-                        Screen sleep lock active hai — upload poora hone tak tab band na karein.
+                        Keep this tab open — screen wake lock is active during upload.
                       </p>
                       <button
                         onClick={() => {
@@ -1528,12 +1528,12 @@ export default function WeddingControl() {
                     Pro Fast Photo Upload
                   </h2>
                   <p className="mt-1 text-xs text-slate-400">
-                    Folder select karein ya Google Drive link paste karein — 8x Turbo Speed active hai!
+                    Select a folder or paste a Google Drive link for fast parallel upload.
                   </p>
                   <div className="mt-2.5 flex justify-center">
                     <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold ${awsActive ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border-amber-400/40 bg-amber-400/10 text-[#FBBF24]"}`}>
                       <Zap className="h-3.5 w-3.5" />
-                      {awsActive ? "Turbo 8x Upload + AWS 99.8% Cloud AI Ready" : "Turbo 8x Upload Ready"}
+                      {awsActive ? "Pro Fast Upload + Cloud AI Ready" : "Pro Fast Upload Ready"}
                     </span>
                   </div>
                 </>
@@ -1665,11 +1665,11 @@ export default function WeddingControl() {
                   <div className="flex items-center gap-2">
                     <Folder className="h-4 w-4 text-[#FFD54F]" />
                     <span className="text-xs font-extrabold text-white">
-                      Folders ({availableFolders.length}) • Family ko bhi yahi sequence dikhega
+                      Folders ({availableFolders.length}) • Synced live with Family Gallery
                     </span>
                   </div>
                   <span className="text-[11px] text-slate-400">
-                    ◀ / ▶ dabakar 1st, 2nd, 3rd order set karein
+                    Use ◀ / ▶ to set folder sequence (1st, 2nd, 3rd)
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1764,7 +1764,7 @@ export default function WeddingControl() {
                         type="button"
                         disabled={rotatingPhotoId === p.id || uploadState.running}
                         onClick={() => handleRotatePhoto(p)}
-                        title="Rotate 90° Sidha Karein"
+                        title="Rotate 90°"
                         className="flex items-center justify-center rounded-lg border border-amber-400/40 bg-amber-400/15 p-1 text-[#FFD54F] transition hover:bg-[#FFD54F] hover:text-[#050816] disabled:opacity-50"
                       >
                         <RotateCw className={`h-3 w-3 ${rotatingPhotoId === p.id ? "animate-spin" : ""}`} />
@@ -1963,7 +1963,7 @@ export default function WeddingControl() {
                   onClick={() => {
                     setConfirmDialog({
                       title: "Clear All Wedding Photos?",
-                      message: "Is wedding ki saari cloud photos delete ho jayengi. Guest leads safe rahenge.",
+                      message: "All cloud photos for this wedding will be deleted. Guest leads will remain safe.",
                       confirmLabel: "Clear Storage",
                       variant: "danger",
                       onConfirm: async () => {
@@ -2033,7 +2033,7 @@ export default function WeddingControl() {
               <div>
                 <h2 className="text-lg font-bold text-white">Guest Leads ({leads.length})</h2>
                 <p className="mt-0.5 text-[11px] text-slate-400">
-                  Saved selfies download ke 7 din baad storage bachane ke liye auto-clean ho jaati hain.
+                  Saved guest selfies are automatically cleared 7 days after download to protect storage.
                 </p>
               </div>
               {leads.length > 0 && (

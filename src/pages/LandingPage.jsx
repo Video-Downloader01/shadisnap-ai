@@ -406,7 +406,7 @@ export default function LandingPage() {
         </div>
 
         <p className="mt-4 text-[11px] font-semibold text-[#7DD3FC] md:hidden">
-          ← Side me swipe karein (Auto-scroll active) →
+          ← Swipe to explore →
         </p>
         <div
           ref={featuresRailRef}
@@ -456,7 +456,7 @@ export default function LandingPage() {
         </Reveal>
 
         <p className="mt-4 text-[11px] font-semibold text-[#FBBF24] md:hidden">
-          ← Steps dekhne ke liye side swipe karein →
+          ← Swipe to view all steps →
         </p>
         <div
           ref={workflowRailRef}

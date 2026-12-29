@@ -19,6 +19,7 @@ import {
   ChevronRight,
   CheckCircle2,
   AlertTriangle,
+  RotateCw,
 } from "lucide-react";
 import {
   getStudioById,
@@ -44,7 +45,7 @@ import GuidedTour from "../components/GuidedTour";
 import { isCloudEnabled, uploadImageToCloudinary } from "../lib/cloudConfig";
 import { extractSelfieDescriptor, matchPhotosBySelfie, STRICT_FACE_THRESHOLD, BALANCED_FACE_THRESHOLD } from "../lib/faceEngine";
 import { getCloudAIStatus, searchSelfieInAwsRekognition } from "../lib/rekognitionClient";
-import { applyStudioWatermark, compressToHD, naturalCompare, sortPhotosByFolderAndSequence } from "../lib/imageTools";
+import { applyStudioWatermark, compressToHD, naturalCompare, sortPhotosByFolderAndSequence, rotatePhotoUrl90 } from "../lib/imageTools";
 import {
   verifyPinConstantTime,
   getRemainingLockSeconds,
@@ -126,6 +127,7 @@ export default function GuestPortal() {
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [heartPopId, setHeartPopId] = useState(null);
   const [quickToast, setQuickToast] = useState("");
+  const [rotatingId, setRotatingId] = useState(null);
   const [confirmDeletePhoto, setConfirmDeletePhoto] = useState(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [familySubmittedInfo, setFamilySubmittedInfo] = useState(null);
@@ -262,7 +264,7 @@ export default function GuestPortal() {
         if (videoRef.current) videoRef.current.srcObject = stream;
       }, 100);
     } catch {
-      setScanError("Camera permission nahi mili — neeche 'Upload Selfie' button use karein.");
+      setScanError("Camera permission denied — use 'Upload Selfie' below.");
     }
   }
 
@@ -277,7 +279,7 @@ export default function GuestPortal() {
   function captureSelfieFromCamera() {
     const video = videoRef.current;
     if (!video || !video.videoWidth) {
-      setScanError("Camera ready ho raha hai — 1 second baad dubara click karein.");
+      setScanError("Camera is initializing — please tap again in a second.");
       return;
     }
     const vw = video.videoWidth;
@@ -329,7 +331,7 @@ export default function GuestPortal() {
       return;
     }
     if (!selfiePreview) {
-      setScanError("Kripya 1 clear selfie click ya upload karein.");
+      setScanError("Please capture or upload a clear front-facing selfie.");
       return;
     }
     setScanning(true);
@@ -349,7 +351,7 @@ export default function GuestPortal() {
             .sort((a, b) => (b.matchScore || 0) - (a.matchScore || 0));
         } else if (!awsRes.fallback) {
           setScanning(false);
-          setScanError(awsRes.error || "Chehra detect nahi hua — kripya clear selfie lein.");
+          setScanError(awsRes.error || "No face detected — please take a clear front-facing selfie.");
           return;
         }
       }
@@ -417,7 +419,7 @@ export default function GuestPortal() {
       setMode("guest-gallery");
     } catch (err) {
       console.error("Selfie match error:", err);
-      setScanError("Scan me temporary error aaya — kripya dubara try karein.");
+      setScanError("Temporary scan error — please try again.");
     } finally {
       setScanning(false);
     }
@@ -573,7 +575,7 @@ export default function GuestPortal() {
       setActivePhoto((prev) =>
         prev?.id === photo.id ? { ...prev, albumSelected: !nextVal } : prev
       );
-      flashQuickToast("Sync failed — dobara try karein");
+      flashQuickToast("Sync failed — please try again");
     });
   }
 
@@ -597,7 +599,7 @@ export default function GuestPortal() {
       prev.map((p) => (p.id === photo.id ? { ...p, deleted: true, albumSelected: false } : p))
     );
     setActivePhoto(nextPhoto);
-    flashQuickToast("🗑️ Photo delete kar di gayi!");
+    flashQuickToast("Photo removed from gallery");
 
     updatePhoto(photo.id, { deleted: true, albumSelected: false }).catch((err) => {
       console.error("Delete sync failed", err);
@@ -618,12 +620,34 @@ export default function GuestPortal() {
       });
       setFamilySubmittedInfo(info);
       setShowSubmitModal(false);
-      flashQuickToast("🎉 Final Selection Studio ko bhej diya gaya!");
+      flashQuickToast("Final selection submitted to studio ✓");
     } catch (err) {
       console.error("Family submit error:", err);
-      flashQuickToast("Submit me error aaya — dubara try karein");
+      flashQuickToast("Submission failed — please try again");
     } finally {
       setSubmittingFamily(false);
+    }
+  }
+
+  async function handleFamilyRotatePhoto(photo) {
+    if (!photo || rotatingId) return;
+    setRotatingId(photo.id);
+    try {
+      const nextUrl = await rotatePhotoUrl90(photo.dataUrl || photo.url);
+      if (nextUrl && nextUrl !== (photo.dataUrl || photo.url)) {
+        setAllPhotos((prev) =>
+          prev.map((p) => (p.id === photo.id ? { ...p, dataUrl: nextUrl } : p))
+        );
+        setActivePhoto((prev) =>
+          prev?.id === photo.id ? { ...prev, dataUrl: nextUrl } : prev
+        );
+        flashQuickToast("Photo rotated 90° ✓");
+        updatePhoto(photo.id, { dataUrl: nextUrl }).catch((err) => {
+          console.error("Rotate sync failed", err);
+        });
+      }
+    } finally {
+      setRotatingId(null);
     }
   }
 
@@ -663,7 +687,7 @@ export default function GuestPortal() {
     setEditModalPhoto(null);
     setSelectedTags([]);
     setCustomNote("");
-    flashQuickToast("✨ Edit request studio ko bhej diya!");
+    flashQuickToast("Edit request sent to studio ✓");
 
     updatePhoto(targetId, { editTags: nextTags, editNote: nextNote, editStatus: nextTags.length || nextNote ? "pending" : "none" }).catch((err) => {
       console.error("Edit request sync failed", err);
@@ -909,7 +933,7 @@ export default function GuestPortal() {
           <div className="mt-6 flex items-center justify-center gap-2 opacity-75">
             <ShadiSnapLogo size={20} />
             <span className="text-[11px] font-semibold text-slate-400">
-              {awsActive ? "AWS 99.8% AI Powered • ShadiSnap" : "Powered by ShadiSnap AI"}
+              Powered by ShadiSnap AI
             </span>
           </div>
         </div>
@@ -973,7 +997,7 @@ export default function GuestPortal() {
                     </div>
                     <p className="mt-3 text-xs font-bold text-white">Real Selfie Camera</p>
                     <p className="mt-1 text-[11px] text-slate-400">
-                      Camera open karein ya gallery se apni clear photo chunein
+                      Open camera or upload a clear front-facing selfie
                     </p>
                   </div>
                 )}
@@ -1134,9 +1158,9 @@ export default function GuestPortal() {
             </div>
           ) : matchedPhotos.length === 0 ? (
             <div className="glass-card mt-6 rounded-3xl p-8 text-center">
-              <p className="text-sm font-bold text-white">Aapki Selfie Save Ho Gayi Hai! ✓</p>
+              <p className="text-sm font-bold text-white">Your Selfie Is Saved ✓</p>
               <p className="mt-1.5 text-xs text-slate-400">
-                Jaise hi {studio?.name} wedding photos upload karega, AI aapki saari HD photos automatically match karke WhatsApp par personal link bhej dega.
+                As soon as {studio?.name} uploads wedding photos, our AI will automatically match your HD photos and send your private link on WhatsApp.
               </p>
               <button
                 onClick={() => setMode("guest-selfie")}
@@ -1283,10 +1307,10 @@ export default function GuestPortal() {
                 </div>
                 <p className="text-[10px] font-semibold text-slate-400">
                   {selectedAlbumCount < wedding.albumLimit
-                    ? `${wedding.albumLimit - selectedAlbumCount} aur photos select kar sakte hain`
+                    ? `${wedding.albumLimit - selectedAlbumCount} more photos remaining in target`
                     : selectedAlbumCount === wedding.albumLimit
-                    ? "Target poora ho gaya! Neeche Submit par click karein ✓"
-                    : `Target se ${selectedAlbumCount - wedding.albumLimit} extra selected hain`}
+                    ? "Album target reached — tap Submit below ✓"
+                    : `${selectedAlbumCount - wedding.albumLimit} photos above target limit`}
                 </p>
               </div>
             )}
@@ -1359,13 +1383,13 @@ export default function GuestPortal() {
             <div className="glass-card mt-5 rounded-3xl border border-white/10 p-8 text-center">
               <p className="text-sm font-bold text-white">
                 {visibleFamilyPhotos.length === 0
-                  ? "Abhi tak koi photo upload nahi hui hai"
-                  : "Is filter me abhi koi photo nahi hai"}
+                  ? "No photos uploaded yet"
+                  : "No photos match this filter"}
               </p>
               <p className="mt-1.5 text-xs text-slate-400">
                 {visibleFamilyPhotos.length === 0
-                  ? `${studio?.name || "Studio"} jaise hi photos upload karega, sabhi HD photos yahan turant dikhai dengi.`
-                  : "All button par click karke saari photos dekhein."}
+                  ? `HD wedding photos will appear here as soon as ${studio?.name || "the studio"} uploads them.`
+                  : "Tap All to view the full gallery."}
               </p>
             </div>
           ) : (
@@ -1485,6 +1509,18 @@ export default function GuestPortal() {
               </p>
             </div>
             <div className="flex items-center gap-2">
+              {lightboxSource === "family" && (
+                <button
+                  type="button"
+                  disabled={rotatingId === activePhoto.id}
+                  onClick={() => handleFamilyRotatePhoto(activePhoto)}
+                  title="Rotate 90°"
+                  className="flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/15 px-3 py-1.5 text-[11px] font-bold text-[#FBBF24] transition hover:bg-amber-400/25 disabled:opacity-50"
+                >
+                  <RotateCw className={`h-3.5 w-3.5 ${rotatingId === activePhoto.id ? "animate-spin" : ""}`} />
+                  Rotate
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => downloadSinglePhoto(activePhoto)}
@@ -1578,7 +1614,7 @@ export default function GuestPortal() {
 
             {lightboxList.length > 1 && (
               <div className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-white/10 bg-black/50 px-3 py-1 text-[10px] font-semibold text-slate-300 backdrop-blur-md">
-                Swipe ya Scroll karein next photo ke liye
+                Swipe left or right for next photo
               </div>
             )}
           </div>
@@ -1684,7 +1720,7 @@ export default function GuestPortal() {
               </button>
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              Jo fix karwana hai select karein — note studio ko direct mil jayega.
+              Select the edits you want — your note goes straight to the studio.
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {EDIT_TAGS.map((tag) => {

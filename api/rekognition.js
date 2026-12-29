@@ -163,26 +163,54 @@ function stripDataUrlPrefix(b64OrDataUrl) {
   return idx >= 0 ? b64OrDataUrl.slice(idx + 7) : b64OrDataUrl;
 }
 
+const ALLOWED_ACTIONS = new Set(["index", "search", "delete-collection"]);
+
+function isAllowedOrigin(origin = "") {
+  if (!origin) return true;
+  try {
+    const u = new URL(origin);
+    const h = u.hostname.toLowerCase();
+    return (
+      h === "shadisnap-ai.vercel.app" ||
+      h.endsWith(".vercel.app") ||
+      h === "localhost" ||
+      h === "127.0.0.1"
+    );
+  } catch {
+    return false;
+  }
+}
+
 export default async function handler(req, res) {
+  const origin = String(req.headers.origin || "");
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Cache-Control", "no-store");
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  if (origin && isAllowedOrigin(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
-  if (req.method === "OPTIONS") return res.status(200).end();
+  if (req.method === "OPTIONS") {
+    return isAllowedOrigin(origin) ? res.status(200).end() : res.status(403).end();
+  }
+
+  if (origin && !isAllowedOrigin(origin)) {
+    return res.status(403).json({ ok: false, error: "Forbidden origin" });
+  }
 
   const configured = Boolean(
     (process.env.AWS_ACCESS_KEY_ID || "").trim() &&
       (process.env.AWS_SECRET_ACCESS_KEY || "").trim()
   );
 
-  // GET /api/rekognition -> fast engine status check
+  // GET /api/rekognition -> fast engine status check (no vendor/region leakage)
   if (req.method === "GET") {
     return res.status(200).json({
       enabled: configured,
-      provider: configured ? "aws-rekognition" : "browser-fallback",
-      region: (process.env.AWS_REGION || "ap-south-1").trim(),
+      provider: configured ? "shadisnap-cloud-ai" : "local-ai",
     });
   }
 
@@ -191,12 +219,24 @@ export default async function handler(req, res) {
   }
 
   if (!configured) {
-    return res.status(200).json({ ok: false, fallback: true, error: "AWS_NOT_CONFIGURED" });
+    return res.status(200).json({ ok: false, fallback: true, error: "CLOUD_AI_UNAVAILABLE" });
+  }
+
+  let body;
+  try {
+    body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return res.status(400).json({ ok: false, error: "Invalid request payload" });
+    }
+  } catch {
+    return res.status(400).json({ ok: false, error: "Invalid JSON payload" });
   }
 
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
     const { action, weddingId, photoId, imageUrl, imageBase64, threshold } = body;
+    if (!ALLOWED_ACTIONS.has(action)) {
+      return res.status(400).json({ ok: false, error: "Invalid action" });
+    }
 
     const ip =
       String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "unknown")
@@ -215,8 +255,8 @@ export default async function handler(req, res) {
 
     // 1. INDEX FACES
     if (action === "index") {
-      if (!photoId || (!imageUrl && !imageBase64)) {
-        return res.status(400).json({ ok: false, error: "Missing photoId or image" });
+      if (!photoId || typeof photoId !== "string" || !/^[a-zA-Z0-9_.-]{2,128}$/.test(photoId) || (!imageUrl && !imageBase64)) {
+        return res.status(400).json({ ok: false, error: "Invalid photoId or missing image" });
       }
       await ensureCollection(collectionId);
       const bytes = imageBase64

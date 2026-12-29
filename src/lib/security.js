@@ -67,10 +67,32 @@ export function clearLockAttempts(scope) {
   setLockState(scope, { attempts: 0, lockedUntil: 0 });
 }
 
+function secureNonce() {
+  try {
+    const arr = new Uint8Array(12);
+    crypto.getRandomValues(arr);
+    return Array.from(arr, (b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return Math.random().toString(36).slice(2, 14);
+  }
+}
+
+export function sanitizeExternalUrl(raw = "") {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const parsed = new URL(s.startsWith("http") ? s : `https://${s}`);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+
 export function createTimedSession(scope) {
   const payload = {
     exp: Date.now() + SESSION_TTL_MS,
-    nonce: Math.random().toString(36).slice(2, 12),
+    nonce: secureNonce(),
   };
   try {
     sessionStorage.setItem(`ss_sess_${scope}`, JSON.stringify(payload));
